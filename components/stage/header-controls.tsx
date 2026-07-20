@@ -115,8 +115,8 @@ export function HeaderControls({
         className={cn(
           'shrink-0 flex items-center gap-1 backdrop-blur-md shadow-sm rounded-full',
           compact
-            ? 'bg-zinc-100/70 dark:bg-zinc-800/70 border border-zinc-200/60 dark:border-zinc-700/60 px-1.5 py-1'
-            : 'bg-white/60 dark:bg-gray-800/60 border border-gray-100/50 dark:border-gray-700/50 px-2 py-1.5',
+            ? 'bg-muted/70 border border-border/60 px-1.5 py-1'
+            : 'bg-card/60 border border-border/50 px-2 py-1.5',
         )}
       >
         {/* Language — Radix DropdownMenu so its menu portals to body
@@ -128,7 +128,7 @@ export function HeaderControls({
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <button
-              className="p-2 rounded-full text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm transition-all group"
+              className="p-2 rounded-full text-muted-foreground hover:bg-background hover:text-foreground hover:shadow-sm transition-all group"
               aria-label={t('settings.theme')}
             >
               {theme === 'light' && <Sun className="w-4 h-4" />}
@@ -141,8 +141,7 @@ export function HeaderControls({
               onSelect={() => setTheme('light')}
               className={cn(
                 'cursor-pointer gap-2',
-                theme === 'light' &&
-                  'bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400',
+                theme === 'light' && 'bg-primary/10 text-primary',
               )}
             >
               <Sun className="w-4 h-4" />
@@ -152,8 +151,7 @@ export function HeaderControls({
               onSelect={() => setTheme('dark')}
               className={cn(
                 'cursor-pointer gap-2',
-                theme === 'dark' &&
-                  'bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400',
+                theme === 'dark' && 'bg-primary/10 text-primary',
               )}
             >
               <Moon className="w-4 h-4" />
@@ -163,8 +161,7 @@ export function HeaderControls({
               onSelect={() => setTheme('system')}
               className={cn(
                 'cursor-pointer gap-2',
-                theme === 'system' &&
-                  'bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400',
+                theme === 'system' && 'bg-primary/10 text-primary',
               )}
             >
               <Monitor className="w-4 h-4" />
@@ -176,7 +173,7 @@ export function HeaderControls({
         {/* Settings */}
         <button
           onClick={() => setSettingsOpen(true)}
-          className="p-2 rounded-full text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm transition-all group"
+          className="p-2 rounded-full text-muted-foreground hover:bg-background hover:text-foreground hover:shadow-sm transition-all group"
           aria-label={t('settings.title')}
         >
           <Settings className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
@@ -193,14 +190,12 @@ export function HeaderControls({
         <label
           className={cn(
             'shrink-0 inline-flex items-center gap-2.5 rounded-full border shadow-sm transition-colors duration-200',
-            'bg-white/60 dark:bg-gray-800/60 backdrop-blur-md',
+            'bg-card/60 backdrop-blur-md',
             compact ? 'h-8 px-2.5' : 'h-9 px-3',
-            mode === 'edit'
-              ? 'border-violet-500/60 dark:border-violet-400/60'
-              : 'border-gray-100/50 dark:border-gray-700/50',
+            mode === 'edit' ? 'border-primary/60' : 'border-border/50',
             !canEdit && mode !== 'edit'
               ? 'opacity-60 cursor-not-allowed'
-              : 'cursor-pointer hover:border-violet-400/60 dark:hover:border-violet-500/50',
+              : 'cursor-pointer hover:border-primary/60',
           )}
           // When disabled (e.g. the course-complete placeholder), explain why
           // on hover and point the user to a real scene instead of a bare
@@ -216,9 +211,7 @@ export function HeaderControls({
           <span
             className={cn(
               'text-[11px] font-bold uppercase tracking-[0.14em] tabular-nums select-none transition-colors duration-200',
-              mode === 'edit'
-                ? 'text-violet-600 dark:text-violet-300'
-                : 'text-gray-500 dark:text-gray-400',
+              mode === 'edit' ? 'text-primary' : 'text-muted-foreground',
             )}
           >
             {t('edit.proMode')}
@@ -228,7 +221,7 @@ export function HeaderControls({
             onCheckedChange={onToggleEditMode}
             disabled={!canEdit && mode !== 'edit'}
             aria-label={mode === 'edit' ? t('stage.doneEditing') : t('stage.editCourse')}
-            className="data-[state=checked]:bg-violet-600 dark:data-[state=checked]:bg-violet-500"
+            className="data-[state=checked]:bg-primary"
           />
         </label>
       )}
@@ -255,8 +248,8 @@ export function HeaderControls({
           className={cn(
             'shrink-0 p-2 rounded-full transition-all',
             canExport && !isExporting && !isExportingZip
-              ? 'text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm'
-              : 'text-gray-300 dark:text-gray-600 cursor-not-allowed opacity-50',
+              ? 'text-muted-foreground hover:bg-background hover:text-foreground hover:shadow-sm'
+              : 'text-muted-foreground/50 cursor-not-allowed opacity-50',
           )}
           aria-label={t('export.pptx')}
         >
@@ -267,15 +260,15 @@ export function HeaderControls({
           )}
         </button>
         {exportMenuOpen && (
-          <div className="absolute top-full mt-2 right-0 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg overflow-hidden z-50 min-w-[200px]">
+          <div className="absolute top-full mt-2 right-0 bg-popover border border-border rounded-lg shadow-lg overflow-hidden z-50 min-w-[200px]">
             <button
               onClick={() => {
                 setExportMenuOpen(false);
                 exportPPTX();
               }}
-              className="w-full px-4 py-2.5 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex items-center gap-2.5"
+              className="w-full px-4 py-2.5 text-left text-sm hover:bg-muted transition-colors flex items-center gap-2.5"
             >
-              <FileDown className="w-4 h-4 text-gray-400 shrink-0" />
+              <FileDown className="w-4 h-4 text-muted-foreground shrink-0" />
               <span>{t('export.pptx')}</span>
             </button>
             <button
@@ -283,12 +276,12 @@ export function HeaderControls({
                 setExportMenuOpen(false);
                 exportResourcePack();
               }}
-              className="w-full px-4 py-2.5 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex items-center gap-2.5"
+              className="w-full px-4 py-2.5 text-left text-sm hover:bg-muted transition-colors flex items-center gap-2.5"
             >
-              <Package className="w-4 h-4 text-gray-400 shrink-0" />
+              <Package className="w-4 h-4 text-muted-foreground shrink-0" />
               <div>
                 <div>{t('export.resourcePack')}</div>
-                <div className="text-[11px] text-gray-400 dark:text-gray-500">
+                <div className="text-[11px] text-muted-foreground">
                   {t('export.resourcePackDesc')}
                 </div>
               </div>
@@ -299,12 +292,12 @@ export function HeaderControls({
                 exportClassroomZip();
               }}
               disabled={isExportingZip}
-              className="w-full px-4 py-2.5 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex items-center gap-2.5"
+              className="w-full px-4 py-2.5 text-left text-sm hover:bg-muted transition-colors flex items-center gap-2.5"
             >
-              <Archive className="w-4 h-4 text-gray-400 shrink-0" />
+              <Archive className="w-4 h-4 text-muted-foreground shrink-0" />
               <div>
                 <div>{t('export.classroomZip')}</div>
-                <div className="text-[11px] text-gray-400 dark:text-gray-500">
+                <div className="text-[11px] text-muted-foreground">
                   {t('export.classroomZipDesc')}
                 </div>
               </div>

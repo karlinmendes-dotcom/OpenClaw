@@ -125,9 +125,9 @@ export function RightRailTabs({
       <aside
         onClick={() => setCollapsed(false)}
         title={t('edit.agent.expand')}
-        className="group/rail relative flex h-full w-11 shrink-0 cursor-pointer flex-col items-center gap-3 border-l border-gray-100 bg-white/80 pt-3 backdrop-blur-xl transition-colors hover:bg-violet-50/40 dark:border-gray-800 dark:bg-slate-900/80 dark:hover:bg-violet-500/5 shadow-[-2px_0_24px_rgba(0,0,0,0.02)]"
+        className="group/rail relative flex h-full w-11 shrink-0 cursor-pointer flex-col items-center gap-3 border-l border-border bg-card/80 pt-3 backdrop-blur-xl transition-colors hover:bg-primary/5 shadow-[-2px_0_24px_rgba(0,0,0,0.02)]"
       >
-        <span className="grid size-8 place-items-center rounded-lg text-[#5b1fa8] transition-colors group-hover/rail:bg-violet-100/70 dark:text-violet-300 dark:group-hover/rail:bg-violet-500/15">
+        <span className="grid size-8 place-items-center rounded-lg text-primary transition-colors group-hover/rail:bg-primary/10">
           <PanelRightOpen className="size-4" />
         </span>
       </aside>
@@ -151,7 +151,7 @@ export function RightRailTabs({
     <aside
       ref={railRef}
       style={{ width }}
-      className="relative flex h-full shrink-0 flex-col border-l border-gray-100 bg-white/80 backdrop-blur-xl dark:border-gray-800 dark:bg-slate-900/80 shadow-[-2px_0_24px_rgba(0,0,0,0.02)]"
+      className="relative flex h-full shrink-0 flex-col border-l border-border bg-card/80 backdrop-blur-xl shadow-[-2px_0_24px_rgba(0,0,0,0.02)]"
     >
       {/* Resize handle */}
       <div
@@ -159,16 +159,16 @@ export function RightRailTabs({
         onPointerMove={onResizeMove}
         onPointerUp={onResizeEnd}
         onPointerCancel={onResizeEnd}
-        className="group absolute left-0 top-0 bottom-0 z-10 w-1.5 cursor-col-resize touch-none transition-colors hover:bg-violet-400/30 active:bg-violet-500/50 dark:hover:bg-violet-500/30"
+        className="group absolute left-0 top-0 bottom-0 z-10 w-1.5 cursor-col-resize touch-none transition-colors hover:bg-primary/30 active:bg-primary/50"
       >
-        <div className="absolute left-0.5 top-1/2 h-8 w-0.5 -translate-y-1/2 rounded-full bg-gray-300 transition-colors group-hover:bg-violet-400 dark:bg-gray-600 dark:group-hover:bg-violet-500" />
+        <div className="absolute left-0.5 top-1/2 h-8 w-0.5 -translate-y-1/2 rounded-full bg-border transition-colors group-hover:bg-primary" />
       </div>
 
       {/* Tab strip — single header row, no nested header */}
-      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-gray-100 px-2 dark:border-gray-800">
+      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-2">
         <div
           role="tablist"
-          className="flex items-center gap-0.5 rounded-lg bg-zinc-100/80 p-0.5 dark:bg-zinc-800"
+          className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5"
         >
           {showAiTab && (
             <RailTabButton
@@ -295,8 +295,8 @@ function RailTabButton({
       className={cn(
         'flex items-center gap-1 rounded-md px-2.5 py-0.5 text-[11.5px] font-semibold transition-all',
         active
-          ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-700 dark:text-zinc-100'
-          : 'text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200',
+          ? 'bg-card text-foreground shadow-sm'
+          : 'text-muted-foreground hover:text-foreground',
       )}
     >
       {icon}

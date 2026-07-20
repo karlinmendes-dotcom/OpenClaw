@@ -84,8 +84,8 @@ export function FloatingInsertToolbar({ items, x, y }: Props) {
         whileDrag={{ scale: 1.02 }}
         className={cn(
           'pointer-events-auto flex flex-col items-center gap-1 p-1',
-          'bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md',
-          'ring-1 ring-zinc-200/80 dark:ring-zinc-700/80',
+          'bg-popover/90 backdrop-blur-md',
+          'ring-1 ring-border/80',
           'rounded-xl shadow-md',
         )}
       >
@@ -101,7 +101,7 @@ export function FloatingInsertToolbar({ items, x, y }: Props) {
           }}
           onKeyDown={handleDragKeyDown}
           onBlur={() => setKeyboardDragging(false)}
-          className="flex h-6 w-9 touch-none cursor-grab items-center justify-center rounded-md text-zinc-300 hover:bg-zinc-100 hover:text-zinc-500 focus-visible:outline-2 focus-visible:outline-violet-500 active:cursor-grabbing dark:text-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-400"
+          className="flex h-6 w-9 touch-none cursor-grab items-center justify-center rounded-md text-zinc-300 hover:bg-zinc-100 hover:text-zinc-500 focus-visible:outline-2 focus-visible:outline-primary active:cursor-grabbing dark:text-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-400"
         >
           <GripHorizontal className="h-3 w-3" strokeWidth={2} />
         </button>

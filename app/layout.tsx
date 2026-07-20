@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import { GeistSans } from 'geist/font/sans';
 import { GeistMono } from 'geist/font/mono';
+import { Space_Grotesk } from 'next/font/google';
 import './globals.css';
 import '@openmaic/renderer/fonts.css';
 import 'animate.css';
@@ -18,10 +19,16 @@ const inter = localFont({
   weight: '100 900',
 });
 
+const spaceGrotesk = Space_Grotesk({
+  subsets: ['latin'],
+  variable: '--font-mv-display',
+  weight: ['500', '600', '700'],
+});
+
 export const metadata: Metadata = {
   title: 'Multiversica',
   description:
-    'Aprendizaje generativo en un aula interactiva multiagente. Transforma conocimiento organizacional en experiencias de transferencia.',
+    'Elige un destino de conocimiento. Cerebro MPE construye la ruta de transferencia a tu medida.',
 };
 
 export default function RootLayout({
@@ -30,7 +37,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={inter.variable} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${spaceGrotesk.variable}`} suppressHydrationWarning>
       <body
         className={`${GeistSans.variable} ${GeistMono.variable} antialiased`}
         suppressHydrationWarning

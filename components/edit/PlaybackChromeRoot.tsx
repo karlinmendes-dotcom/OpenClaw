@@ -21,6 +21,9 @@ import { Roundtable } from '@/components/roundtable';
 import { PlaybackEngine, computePlaybackView } from '@/lib/playback';
 import type { EngineMode, TriggerEvent, Effect } from '@/lib/playback';
 import {
+  PLAYBACK_HEADER_HEIGHT,
+} from '@/lib/playback/chrome-layout';
+import {
   canJumpWithinReconstructablePrefix,
   isUnsafePlaybackNavigationAction,
 } from '@/lib/playback/action-navigation';
@@ -1161,21 +1164,19 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         }
       : null;
 
-    // Scene viewer height — header is 80px when visible, roundtable is
-    // 192px in playback mode (autonomous hides it). Mode is guaranteed
-    // non-'edit' here since the parent Stage unmounts this component
-    // when entering Pro mode.
+    // Scene viewer height — denser header; speech/controls float as overlay
+    // for every scene type (same chrome as interactive/quiz/pbl).
+    const focusStage = true;
     const sceneViewerHeight = (() => {
-      const headerHeight = isPresenting ? 0 : 80;
-      const roundtableHeight = mode === 'playback' && !isPresenting ? 192 : 0;
-      return `calc(100% - ${headerHeight + roundtableHeight}px)`;
+      const headerHeight = isPresenting ? 0 : PLAYBACK_HEADER_HEIGHT;
+      return `calc(100% - ${headerHeight}px)`;
     })();
 
     return (
       <div
         ref={stageRef}
         className={cn(
-          'flex-1 flex overflow-hidden bg-gray-50 dark:bg-gray-900',
+          'flex-1 flex overflow-hidden bg-background',
           isPresenting && !controlsVisible && 'cursor-none',
         )}
       >
@@ -1254,17 +1255,12 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
             />
           </div>
 
-          {/* Roundtable Area */}
+          {/* Roundtable Area — always absolute overlay chrome in playback */}
           {mode === 'playback' && (
-            <div
-              className={cn(
-                'transition-opacity duration-300',
-                !isPresenting && 'shrink-0',
-                isPresenting && 'absolute inset-x-0 bottom-0 z-20',
-              )}
-            >
+            <div className="absolute inset-x-0 bottom-0 z-20 transition-opacity duration-300">
               <Roundtable
                 mode={mode}
+                focusStage={focusStage}
                 initialParticipants={participants}
                 playbackView={playbackView}
                 currentSpeech={liveSpeech}
@@ -1483,11 +1479,11 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                 <AlertTriangle className="w-6 h-6 text-amber-500 dark:text-amber-400" />
               </div>
               {/* Title */}
-              <h3 className="text-base font-bold text-gray-900 dark:text-gray-100 mb-1.5">
+              <h3 className="text-base font-bold text-foreground mb-1.5">
                 {t('stage.confirmSwitchTitle')}
               </h3>
               {/* Description */}
-              <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
+              <p className="text-sm text-muted-foreground leading-relaxed">
                 {t('stage.confirmSwitchMessage')}
               </p>
             </div>

@@ -6,8 +6,18 @@
     "loading": "加载中..."
   },
   "home": {
-    "slogan": "Generative Learning in Multi-Agent Interactive Classroom",
-    "greetingWithName": "嗨，{{name}}"
+    "slogan": "Choose a destination. The path adapts to you.",
+    "greetingWithName": "嗨，{{name}}",
+    "destinationsTitle": "Knowledge destinations",
+    "destinationsHint": "Defined by the organization. Cerebro MPE builds your transfer path.",
+    "destinationEvidence": "Evidence / policy",
+    "destinationTransfer": "Transfer criteria",
+    "destinationStart": "Start my path",
+    "destinationOwner": "Owner",
+    "freeRequestTitle": "Free request",
+    "freeRequestHint": "For needs outside the catalog. Generated with Cerebro MPE.",
+    "continueRoutes": "Continue paths",
+    "needProvider": "Configure a model in Settings to start a path."
   },
   "toolbar": {
     "pdfParser": "解析器",
@@ -527,7 +537,19 @@
     "voiceInputDisabled": "语音输入已禁用",
     "textInput": "文字输入",
     "stopRecording": "停止录音",
-    "startRecording": "开始录音"
+    "startRecording": "开始录音",
+    "toggleAgents": "显示角色",
+    "hideAgents": "隐藏角色",
+    "asrErrors": {
+      "unsupported": "Your browser does not support speech recognition",
+      "no-speech": "No speech detected. Please try again",
+      "audio-capture": "Could not access the microphone",
+      "not-allowed": "Microphone permission denied",
+      "network": "Browser speech recognition could not connect (needs Chrome with access to Google). Configure an ASR provider in Settings, e.g. OpenAI Whisper.",
+      "transcription-failed": "Transcription failed. Check the ASR provider in Settings",
+      "mic-start-failed": "Could not start the microphone. Check permissions",
+      "unknown": "Speech recognition error"
+    }
   },
   "pbl": {
     "legacyFormat": "此PBL场景使用旧格式，请重新生成课程",

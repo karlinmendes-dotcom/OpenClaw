@@ -57,4 +57,36 @@ describe('AudioPlayer blob URL lifecycle', () => {
     await expect(new AudioPlayer().play('audio-1')).resolves.toBe(true);
     expect(revokeObjectURL).not.toHaveBeenCalled();
   });
+
+  it('treats pause-interrupted play() as soft cancel (no throw, revoke blob)', async () => {
+    const { revokeObjectURL } = stubObjectUrl();
+    const interrupt = Object.assign(new Error('The play() request was interrupted by a call to pause().'), {
+      name: 'AbortError',
+    });
+    stubAudio(() => Promise.reject(interrupt));
+
+    const { AudioPlayer } = await import('@/lib/utils/audio-player');
+
+    await expect(new AudioPlayer().play('audio-1')).resolves.toBe(false);
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:fake-url');
+  });
+
+  it('returns false when pause() wins the race during play()', async () => {
+    stubObjectUrl();
+    let resolvePlay: (() => void) | undefined;
+    stubAudio(
+      () =>
+        new Promise<void>((resolve) => {
+          resolvePlay = resolve;
+        }),
+    );
+
+    const { AudioPlayer } = await import('@/lib/utils/audio-player');
+    const player = new AudioPlayer();
+    const playPromise = player.play('audio-1');
+    player.pause();
+    resolvePlay?.();
+
+    await expect(playPromise).resolves.toBe(false);
+  });
 });

@@ -6,8 +6,18 @@
     "loading": "読み込み中..."
   },
   "home": {
-    "slogan": "マルチエージェント対話型教室で生成的に学ぶ",
-    "greetingWithName": "こんにちは、{{name}}さん"
+    "slogan": "Choose a destination. The path adapts to you.",
+    "greetingWithName": "こんにちは、{{name}}さん",
+    "destinationsTitle": "Knowledge destinations",
+    "destinationsHint": "Defined by the organization. Cerebro MPE builds your transfer path.",
+    "destinationEvidence": "Evidence / policy",
+    "destinationTransfer": "Transfer criteria",
+    "destinationStart": "Start my path",
+    "destinationOwner": "Owner",
+    "freeRequestTitle": "Free request",
+    "freeRequestHint": "For needs outside the catalog. Generated with Cerebro MPE.",
+    "continueRoutes": "Continue paths",
+    "needProvider": "Configure a model in Settings to start a path."
   },
   "toolbar": {
     "pdfParser": "パーサー",
@@ -527,7 +537,19 @@
     "voiceInputDisabled": "音声入力無効",
     "textInput": "テキスト入力",
     "stopRecording": "録音を停止",
-    "startRecording": "録音を開始"
+    "startRecording": "録音を開始",
+    "toggleAgents": "役割を表示",
+    "hideAgents": "役割を隠す",
+    "asrErrors": {
+      "unsupported": "Your browser does not support speech recognition",
+      "no-speech": "No speech detected. Please try again",
+      "audio-capture": "Could not access the microphone",
+      "not-allowed": "Microphone permission denied",
+      "network": "Browser speech recognition could not connect (needs Chrome with access to Google). Configure an ASR provider in Settings, e.g. OpenAI Whisper.",
+      "transcription-failed": "Transcription failed. Check the ASR provider in Settings",
+      "mic-start-failed": "Could not start the microphone. Check permissions",
+      "unknown": "Speech recognition error"
+    }
   },
   "pbl": {
     "legacyFormat": "このPBLシーンは旧形式です。コースを再生成してください。",

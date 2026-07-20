@@ -15,6 +15,7 @@ import {
   Repeat,
   Maximize2,
   Minimize2,
+  Users,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useStageStore } from '@/lib/store';
@@ -50,6 +51,9 @@ export interface CanvasToolbarProps {
   readonly onToggleAutoPlay?: () => void;
   readonly playbackSpeed?: number;
   readonly onCycleSpeed?: () => void;
+  /** Whether the agent/teacher roster is currently visible in the compact strip */
+  readonly showAgentRoster?: boolean;
+  readonly onToggleAgentRoster?: () => void;
 }
 
 /* Compact control button */
@@ -108,6 +112,8 @@ export function CanvasToolbar({
   onToggleAutoPlay,
   playbackSpeed = 1,
   onCycleSpeed,
+  showAgentRoster,
+  onToggleAgentRoster,
 }: CanvasToolbarProps) {
   const { t } = useI18n();
   const canGoPrev = currentSceneIndex > 0;
@@ -396,8 +402,22 @@ export function CanvasToolbar({
         </div>
       </div>
 
-      {/* ── Right: fullscreen + chat toggle ── */}
+      {/* ── Right: agent roster + fullscreen + chat toggle ── */}
       <div className="flex items-center justify-end gap-px shrink-0 pr-1">
+        {onToggleAgentRoster && (
+          <button
+            onClick={onToggleAgentRoster}
+            className={cn(
+              ctrlBtn,
+              'w-6 h-6',
+              showAgentRoster ? 'text-primary' : 'text-muted-foreground',
+            )}
+            aria-label={showAgentRoster ? t('roundtable.hideAgents') : t('roundtable.toggleAgents')}
+            title={showAgentRoster ? t('roundtable.hideAgents') : t('roundtable.toggleAgents')}
+          >
+            <Users className="w-3.5 h-3.5" />
+          </button>
+        )}
         <CtrlDivider />
         {onTogglePresentation && (
           <button
@@ -405,9 +425,7 @@ export function CanvasToolbar({
             className={cn(
               ctrlBtn,
               'w-6 h-6',
-              isPresenting
-                ? 'text-violet-600 dark:text-violet-400'
-                : 'text-gray-500 dark:text-gray-400',
+              isPresenting ? 'text-primary' : 'text-muted-foreground',
             )}
             aria-label={presentationLabel}
             title={presentationLabel}

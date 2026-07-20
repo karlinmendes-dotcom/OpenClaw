@@ -6,8 +6,18 @@
     "loading": "جارٍ التحميل..."
   },
   "home": {
-    "slogan": "التعلّم التوليدي في فصل تفاعلي متعدد الوكلاء",
-    "greetingWithName": "مرحبًا، {{name}}"
+    "slogan": "Choose a destination. The path adapts to you.",
+    "greetingWithName": "مرحبًا، {{name}}",
+    "destinationsTitle": "Knowledge destinations",
+    "destinationsHint": "Defined by the organization. Cerebro MPE builds your transfer path.",
+    "destinationEvidence": "Evidence / policy",
+    "destinationTransfer": "Transfer criteria",
+    "destinationStart": "Start my path",
+    "destinationOwner": "Owner",
+    "freeRequestTitle": "Free request",
+    "freeRequestHint": "For needs outside the catalog. Generated with Cerebro MPE.",
+    "continueRoutes": "Continue paths",
+    "needProvider": "Configure a model in Settings to start a path."
   },
   "toolbar": {
     "pdfParser": "محلل PDF",
@@ -527,7 +537,19 @@
     "voiceInputDisabled": "الإدخال الصوتي معطّل",
     "textInput": "إدخال نصي",
     "stopRecording": "إيقاف التسجيل",
-    "startRecording": "بدء التسجيل"
+    "startRecording": "بدء التسجيل",
+    "toggleAgents": "إظهار الأدوار",
+    "hideAgents": "إخفاء الأدوار",
+    "asrErrors": {
+      "unsupported": "Your browser does not support speech recognition",
+      "no-speech": "No speech detected. Please try again",
+      "audio-capture": "Could not access the microphone",
+      "not-allowed": "Microphone permission denied",
+      "network": "Browser speech recognition could not connect (needs Chrome with access to Google). Configure an ASR provider in Settings, e.g. OpenAI Whisper.",
+      "transcription-failed": "Transcription failed. Check the ASR provider in Settings",
+      "mic-start-failed": "Could not start the microphone. Check permissions",
+      "unknown": "Speech recognition error"
+    }
   },
   "pbl": {
     "legacyFormat": "يستخدم مشهد التعلم القائم على المشاريع هذا تنسيقًا قديمًا. يرجى إعادة توليد المقرر.",

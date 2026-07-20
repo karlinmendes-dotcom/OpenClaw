@@ -6,8 +6,18 @@
     "loading": "Cargando..."
   },
   "home": {
-    "slogan": "Aprendizaje generativo en un aula interactiva multiagente",
-    "greetingWithName": "Hola, {{name}}. ¿Listo para aprender?"
+    "slogan": "Elige un destino. La ruta se adapta a ti.",
+    "greetingWithName": "Hola, {{name}}. ¿Listo para aprender?",
+    "destinationsTitle": "Destinos de conocimiento",
+    "destinationsHint": "Definidos por la organización. Cerebro MPE construye tu ruta de transferencia.",
+    "destinationEvidence": "Evidencia / política",
+    "destinationTransfer": "Criterios de transferencia",
+    "destinationStart": "Iniciar mi ruta",
+    "destinationOwner": "Dueño",
+    "freeRequestTitle": "Solicitud libre",
+    "freeRequestHint": "Para necesidades fuera del catálogo. Se genera con Cerebro MPE.",
+    "continueRoutes": "Continuar rutas",
+    "needProvider": "Configura un modelo en Ajustes para iniciar una ruta."
   },
   "toolbar": {
     "pdfParser": "Analizador",
@@ -527,7 +537,19 @@
     "voiceInputDisabled": "Entrada de voz desactivada",
     "textInput": "Entrada de texto",
     "stopRecording": "Detener grabación",
-    "startRecording": "Iniciar grabación"
+    "startRecording": "Iniciar grabación",
+    "toggleAgents": "Mostrar agentes",
+    "hideAgents": "Ocultar agentes",
+    "asrErrors": {
+      "unsupported": "Tu navegador no soporta reconocimiento de voz",
+      "no-speech": "No se detectó voz. Inténtalo de nuevo",
+      "audio-capture": "No se pudo acceder al micrófono",
+      "not-allowed": "Permiso de micrófono denegado",
+      "network": "El reconocimiento del navegador no pudo conectar (requiere Chrome con acceso a Google). Configura un proveedor ASR en Ajustes, por ejemplo OpenAI Whisper.",
+      "transcription-failed": "Falló la transcripción. Revisa el proveedor ASR en Ajustes",
+      "mic-start-failed": "No se pudo iniciar el micrófono. Revisa los permisos",
+      "unknown": "Error de reconocimiento de voz"
+    }
   },
   "pbl": {
     "legacyFormat": "Esta escena PBL usa un formato antiguo. Por favor, regenera el curso.",

@@ -81,6 +81,8 @@ export interface UserRequirements {
   taskEngineMode?: boolean; // Enable vocational task-engine generation path
   /** Cerebro MPE design pipeline (4 layers / 8 agents) instead of classic outlines. */
   mpeMode?: boolean;
+  /** Corporate knowledge destination id when started from the catalog. */
+  destinationId?: string;
 }
 
 // ==================== Stage 1 Output: Scene Outlines (Simplified) ====================

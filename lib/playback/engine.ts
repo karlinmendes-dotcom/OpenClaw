@@ -231,7 +231,9 @@ export class PlaybackEngine {
           this.browserTTSPausedChunks = this.browserTTSChunks.slice(this.browserTTSChunkIndex);
           window.speechSynthesis?.cancel();
           // Note: cancel fires onerror('canceled'), which we ignore (see playBrowserTTSChunk)
-        } else if (this.audioPlayer.isPlaying()) {
+        } else {
+          // Always cancel — play() may still be pending (not yet isPlaying),
+          // and Chromium rejects that in-flight play() when pause() wins.
           this.audioPlayer.pause();
         }
       }

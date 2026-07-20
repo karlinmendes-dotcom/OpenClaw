@@ -6,8 +6,18 @@
     "loading": "로딩 중..."
   },
   "home": {
-    "slogan": "멀티 에이전트 인터랙티브 교실에서 펼치는 생성형 학습",
-    "greetingWithName": "안녕하세요, {{name}}!"
+    "slogan": "Choose a destination. The path adapts to you.",
+    "greetingWithName": "안녕하세요, {{name}}!",
+    "destinationsTitle": "Knowledge destinations",
+    "destinationsHint": "Defined by the organization. Cerebro MPE builds your transfer path.",
+    "destinationEvidence": "Evidence / policy",
+    "destinationTransfer": "Transfer criteria",
+    "destinationStart": "Start my path",
+    "destinationOwner": "Owner",
+    "freeRequestTitle": "Free request",
+    "freeRequestHint": "For needs outside the catalog. Generated with Cerebro MPE.",
+    "continueRoutes": "Continue paths",
+    "needProvider": "Configure a model in Settings to start a path."
   },
   "toolbar": {
     "pdfParser": "파서",
@@ -527,7 +537,19 @@
     "voiceInputDisabled": "음성 입력 비활성화됨",
     "textInput": "텍스트 입력",
     "stopRecording": "녹음 중지",
-    "startRecording": "녹음 시작"
+    "startRecording": "녹음 시작",
+    "toggleAgents": "역할 표시",
+    "hideAgents": "역할 숨기기",
+    "asrErrors": {
+      "unsupported": "Your browser does not support speech recognition",
+      "no-speech": "No speech detected. Please try again",
+      "audio-capture": "Could not access the microphone",
+      "not-allowed": "Microphone permission denied",
+      "network": "Browser speech recognition could not connect (needs Chrome with access to Google). Configure an ASR provider in Settings, e.g. OpenAI Whisper.",
+      "transcription-failed": "Transcription failed. Check the ASR provider in Settings",
+      "mic-start-failed": "Could not start the microphone. Check permissions",
+      "unknown": "Speech recognition error"
+    }
   },
   "pbl": {
     "legacyFormat": "이 PBL 장면은 이전 형식을 사용합니다. 강좌를 다시 생성해주세요.",

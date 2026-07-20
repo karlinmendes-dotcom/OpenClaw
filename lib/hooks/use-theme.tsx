@@ -29,7 +29,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // Apply theme to document
+  // Apply theme to document (follows OS when theme === 'system')
   useEffect(() => {
     const root = document.documentElement;
     if (resolvedTheme === 'dark') {
@@ -37,6 +37,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     } else {
       root.classList.remove('dark');
     }
+    root.style.colorScheme = resolvedTheme;
   }, [resolvedTheme]);
 
   // Listen to system theme changes

@@ -11,6 +11,13 @@ import { createLogger } from '@/lib/logger';
 
 const log = createLogger('AudioPlayer');
 
+/** Chromium/Firefox reject play() when pause()/load() wins the race — not a real failure. */
+function isInterruptedPlayError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === 'AbortError') return true;
+  return /interrupted by a call to (pause|load)/i.test(error.message);
+}
+
 /**
  * Audio player implementation
  */
@@ -30,11 +37,16 @@ export class AudioPlayer {
     }
   }
 
+  private isCurrentRequest(requestToken: number): boolean {
+    return requestToken === this.requestToken;
+  }
+
   /**
    * Play audio (from URL or IndexedDB pre-generated cache)
    * @param audioId Audio ID
    * @param audioUrl Optional server-generated audio URL (takes priority over IndexedDB)
    * @returns true if audio started playing, false if no audio (TTS disabled or not generated)
+   *   or if playback was cancelled by pause/stop/superseding play
    */
   public async play(audioId: string, audioUrl?: string): Promise<boolean> {
     const requestToken = ++this.requestToken;
@@ -42,7 +54,7 @@ export class AudioPlayer {
       // 1. Try audioUrl first (server-generated TTS)
       if (audioUrl) {
         this.stopAudioElement();
-        if (requestToken !== this.requestToken) return false;
+        if (!this.isCurrentRequest(requestToken)) return false;
         this.audio = new Audio();
         this.audio.src = audioUrl;
         if (this.muted) this.audio.volume = 0;
@@ -52,15 +64,22 @@ export class AudioPlayer {
         this.audio.addEventListener('ended', () => {
           this.onEndedCallback?.();
         });
-        await this.audio.play();
-        if (requestToken !== this.requestToken) return false;
+        try {
+          await this.audio.play();
+        } catch (playError) {
+          if (isInterruptedPlayError(playError) || !this.isCurrentRequest(requestToken)) {
+            return false;
+          }
+          throw playError;
+        }
+        if (!this.isCurrentRequest(requestToken)) return false;
         this.audio.playbackRate = this.playbackRate;
         return true;
       }
 
       // 2. Fall back to IndexedDB (client-generated TTS)
       const audioRecord = await db.audioFiles.get(audioId);
-      if (requestToken !== this.requestToken) return false;
+      if (!this.isCurrentRequest(requestToken)) return false;
 
       if (!audioRecord) {
         // Pre-generated audio does not exist (generation failed), skip silently
@@ -69,7 +88,7 @@ export class AudioPlayer {
 
       // Stop current playback
       this.stopAudioElement();
-      if (requestToken !== this.requestToken) return false;
+      if (!this.isCurrentRequest(requestToken)) return false;
 
       // Create audio element
       this.audio = new Audio();
@@ -97,9 +116,12 @@ export class AudioPlayer {
         await this.audio.play();
       } catch (playError) {
         URL.revokeObjectURL(blobUrl);
+        if (isInterruptedPlayError(playError) || !this.isCurrentRequest(requestToken)) {
+          return false;
+        }
         throw playError;
       }
-      if (requestToken !== this.requestToken) {
+      if (!this.isCurrentRequest(requestToken)) {
         URL.revokeObjectURL(blobUrl);
         return false;
       }
@@ -107,6 +129,11 @@ export class AudioPlayer {
       this.audio.playbackRate = this.playbackRate;
       return true;
     } catch (error) {
+      // Superseding pause/stop/play already handled above; belt-and-suspenders
+      // for any path that still surfaces an interrupt as a thrown error.
+      if (isInterruptedPlayError(error) || !this.isCurrentRequest(requestToken)) {
+        return false;
+      }
       log.error('Failed to play audio:', error);
       throw error;
     }
@@ -140,6 +167,7 @@ export class AudioPlayer {
     if (this.audio?.paused) {
       this.audio.playbackRate = this.playbackRate;
       this.audio.play().catch((error) => {
+        if (isInterruptedPlayError(error)) return;
         log.error('Failed to resume audio:', error);
       });
     }

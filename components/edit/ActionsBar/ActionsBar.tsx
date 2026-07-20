@@ -488,7 +488,7 @@ function SpeechClip({
   return (
     <div
       className={cn(
-        'group/clip relative flex h-full w-[228px] shrink-0 flex-col overflow-hidden rounded-xl border border-border/85 bg-white/75 shadow-sm transition-colors focus-within:border-violet-400 hover:border-violet-300/70 dark:bg-slate-800/50 dark:hover:border-violet-500/40',
+        'group/clip relative flex h-full w-[228px] shrink-0 flex-col overflow-hidden rounded-xl border border-border/85 bg-card/75 shadow-sm transition-colors focus-within:border-primary hover:border-primary/50',
         needsText && INCOMPLETE_CLIP,
       )}
     >
@@ -593,7 +593,7 @@ function DiscussionClip({
   return (
     <div
       className={cn(
-        'group/disc relative flex h-full w-[228px] shrink-0 flex-col overflow-hidden rounded-xl border border-gray-200/80 bg-white/70 shadow-sm transition-colors focus-within:border-yellow-400 hover:border-yellow-300/70 dark:border-gray-700/60 dark:bg-slate-800/50 dark:hover:border-yellow-500/40',
+        'group/disc relative flex h-full w-[228px] shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-card/70 shadow-sm transition-colors focus-within:border-yellow-400 hover:border-yellow-300/70 dark:hover:border-yellow-500/40',
         needsTopic && INCOMPLETE_CLIP,
       )}
     >
@@ -641,7 +641,7 @@ function DiscussionClip({
         placeholder={t('edit.timeline.discussionPromptPlaceholder')}
         className="min-h-0 flex-1 resize-none bg-transparent px-3 text-[11px] leading-[1.6] text-muted-foreground outline-none placeholder:text-muted-foreground/35 [scrollbar-width:thin]"
       />
-      <div className="flex items-center gap-1 border-t border-gray-100 px-2 py-1 dark:border-gray-700/50">
+      <div className="flex items-center gap-1 border-t border-border px-2 py-1">
         <span className="shrink-0 text-[9px] text-muted-foreground/50">
           {t('edit.timeline.discussionAgent')}
         </span>
@@ -745,9 +745,9 @@ function CueMarker({
         if (bound) onPick();
       }}
       className={cn(
-        'group/cue relative flex h-full w-[108px] shrink-0 flex-col overflow-hidden rounded-xl border border-gray-200/80 bg-white/65 shadow-sm transition-colors dark:border-gray-700/60 dark:bg-slate-800/40',
+        'group/cue relative flex h-full w-[108px] shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-card/65 shadow-sm transition-colors',
         bound
-          ? 'cursor-pointer hover:border-violet-300/70 dark:hover:border-violet-500/40'
+          ? 'cursor-pointer hover:border-primary/50'
           : 'cursor-grab active:cursor-grabbing',
         needsTarget && cn('border-dashed', m.dash),
       )}
@@ -848,7 +848,7 @@ function NodeDot({
         if (bound) onPick();
       }}
       className={cn(
-        'grid size-6 place-items-center ring-2 ring-white transition-transform hover:scale-110 dark:ring-slate-900',
+        'grid size-6 place-items-center ring-2 ring-background transition-transform hover:scale-110',
         isDiscussion ? 'rounded-[7px]' : 'rounded-full',
         needsTarget
           ? 'text-amber-600 bg-amber-100 ring-amber-200 animate-pulse dark:bg-amber-500/20 dark:text-amber-400'
@@ -1135,7 +1135,7 @@ export function ActionsBar({ sceneId }: { sceneId: string }) {
     <section
       ref={sectionRef}
       style={{ height: lineMode ? LINE_H : height }}
-      className="relative flex flex-col border-t border-gray-100 bg-white/80 backdrop-blur-xl dark:border-gray-800 dark:bg-slate-900/80"
+      className="relative flex flex-col border-t border-border bg-card/80 backdrop-blur-xl"
     >
       {!lineMode && (
         <div
@@ -1143,9 +1143,9 @@ export function ActionsBar({ sceneId }: { sceneId: string }) {
           onPointerMove={onResizeMove}
           onPointerUp={onResizeEnd}
           onPointerCancel={onResizeEnd}
-          className="group absolute inset-x-0 top-0 z-10 h-1.5 cursor-row-resize touch-none transition-colors hover:bg-violet-400/30 active:bg-violet-500/50 dark:hover:bg-violet-500/30"
+          className="group absolute inset-x-0 top-0 z-10 h-1.5 cursor-row-resize touch-none transition-colors hover:bg-primary/30 active:bg-primary/50"
         >
-          <div className="absolute left-1/2 top-[3px] h-0.5 w-9 -translate-x-1/2 rounded-full bg-gray-300 transition-colors group-hover:bg-violet-400 dark:bg-gray-600 dark:group-hover:bg-violet-500" />
+          <div className="absolute left-1/2 top-[3px] h-0.5 w-9 -translate-x-1/2 rounded-full bg-border transition-colors group-hover:bg-primary" />
         </div>
       )}
 
@@ -1195,7 +1195,7 @@ export function ActionsBar({ sceneId }: { sceneId: string }) {
         </span>
         {/* pan the timeline viewport left/right */}
         {!lineMode && (
-          <div className="ml-1 flex items-center border-l border-gray-200/70 pl-1 dark:border-gray-700/60">
+          <div className="ml-1 flex items-center border-l border-border pl-1">
             <button
               type="button"
               onClick={() => panViewport(-1)}

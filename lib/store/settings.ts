@@ -222,6 +222,8 @@ export interface SettingsState {
   chatAreaWidth: number;
   editRailCollapsed: boolean;
   editRailWidth: number;
+  /** Show agent/teacher roster in playback chrome (off by default) */
+  showAgentRoster: boolean;
 
   // Actions
   setModel: (providerId: ProviderId, modelId: string) => void;
@@ -250,6 +252,7 @@ export interface SettingsState {
   setChatAreaWidth: (width: number) => void;
   setEditRailCollapsed: (collapsed: boolean) => void;
   setEditRailWidth: (width: number) => void;
+  setShowAgentRoster: (show: boolean) => void;
 
   // Audio actions
   setTTSProvider: (providerId: TTSProviderId) => void;
@@ -934,6 +937,7 @@ export const useSettingsStore = create<SettingsState>()(
         chatAreaWidth: 320,
         editRailCollapsed: false,
         editRailWidth: 220,
+        showAgentRoster: false,
 
         // Audio settings (use defaults)
         ...defaultAudioConfig,
@@ -1059,6 +1063,7 @@ export const useSettingsStore = create<SettingsState>()(
         setEditRailCollapsed: (collapsed) => set({ editRailCollapsed: collapsed }),
         setEditRailWidth: (width) => set({ editRailWidth: width }),
         setChatAreaWidth: (width) => set({ chatAreaWidth: width }),
+        setShowAgentRoster: (show) => set({ showAgentRoster: show }),
 
         // Audio actions
         setTTSProvider: (providerId) =>

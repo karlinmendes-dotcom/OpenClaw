@@ -268,7 +268,7 @@ function Frame({
 
   return (
     <StageGrid
-      className="bg-gradient-to-b from-zinc-100 to-zinc-200 dark:from-zinc-950 dark:to-zinc-900"
+      className="bg-gradient-to-b from-muted to-muted/60"
       topSlot={
         <motion.div
           initial={cmdInitial}

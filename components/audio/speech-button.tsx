@@ -45,9 +45,12 @@ export function SpeechButton({
     onTranscriptionRef.current(text);
   }, []);
 
-  const handleError = useCallback((error: string) => {
-    toast.error(error);
-  }, []);
+  const handleError = useCallback(
+    (error: string) => {
+      toast.error(t(`roundtable.asrErrors.${error}`));
+    },
+    [t],
+  );
 
   const { isRecording, isProcessing, startRecording, stopRecording, cancelRecording } =
     useAudioRecorder({

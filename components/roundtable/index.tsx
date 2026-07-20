@@ -41,6 +41,9 @@ export interface DiscussionRequest {
 
 interface RoundtableProps {
   readonly mode?: 'playback' | 'autonomous';
+  /** True for focus-stage scene types (interactive/quiz/pbl) — speech renders
+   *  as a floating overlay like presentation mode, but without fullscreen. */
+  readonly focusStage?: boolean;
   readonly initialParticipants?: Participant[];
   readonly playbackView?: PlaybackView; // Centralised derived state from Stage
   readonly currentSpeech?: string | null; // Live SSE speech (from StreamBuffer — discussion/QA)
@@ -132,6 +135,7 @@ function VoiceWaveformBars({ barClassName }: { readonly barClassName: string }) 
 
 export function Roundtable({
   mode: _mode = 'autonomous',
+  focusStage = true,
   initialParticipants = [],
   playbackView,
   currentSpeech,
@@ -190,6 +194,8 @@ export function Roundtable({
   const setAutoPlayLecture = useSettingsStore((s) => s.setAutoPlayLecture);
   const playbackSpeed = useSettingsStore((s) => s.playbackSpeed);
   const setPlaybackSpeed = useSettingsStore((s) => s.setPlaybackSpeed);
+  const showAgentRoster = useSettingsStore((s) => s.showAgentRoster);
+  const setShowAgentRoster = useSettingsStore((s) => s.setShowAgentRoster);
   const [isInputOpen, setIsInputOpen] = useState(false);
   const [isVoiceOpen, setIsVoiceOpen] = useState(false);
   const [inputValue, setInputValue] = useState('');
@@ -227,6 +233,9 @@ export function Roundtable({
 
   // Stable ref object for the current discussion agent's avatar
   const discussionAnchorRef = useRef<HTMLDivElement>(null);
+  // Fallback anchor (center column) used when the agent roster is hidden and
+  // the teacher/student avatar columns — and therefore their refs — never mount.
+  const discussionFallbackRef = useRef<HTMLDivElement>(null);
   const presentationActionAnchorRef = useRef<HTMLDivElement>(null);
   const presentationAgentAvatarRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -239,6 +248,9 @@ export function Roundtable({
     } else {
       discussionAnchorRef.current =
         studentAvatarRefs.current.get(discussionRequest.agentId || '') || null;
+    }
+    if (!discussionAnchorRef.current) {
+      discussionAnchorRef.current = discussionFallbackRef.current;
     }
   }, [discussionRequest, teacherParticipant?.id]);
 
@@ -366,7 +378,7 @@ export function Roundtable({
         setIsVoiceOpen(false);
       },
       onError: (error) => {
-        toast.error(error);
+        toast.error(t(`roundtable.asrErrors.${error}`));
         setIsVoiceOpen(false);
       },
     });
@@ -623,6 +635,7 @@ export function Roundtable({
   ]);
   const showPresentationDock =
     !!controlsVisible ||
+    focusStage ||
     !!discussionRequest ||
     isCueUser ||
     isInputOpen ||
@@ -664,10 +677,15 @@ export function Roundtable({
       onToggleAutoPlay={() => setAutoPlayLecture(!autoPlayLecture)}
       playbackSpeed={playbackSpeed}
       onCycleSpeed={handleCycleSpeed}
+      showAgentRoster={showAgentRoster}
+      onToggleAgentRoster={() => setShowAgentRoster(!showAgentRoster)}
     />
   );
 
-  if (isPresenting) {
+  if (isPresenting || focusStage) {
+    // Non-fullscreen focus-stage scenes always show controls (no idle-hide timer
+    // like real presentation mode) — toolbar/dock opacity stays at full visibility.
+    const effectiveControlsVisible = focusStage && !isPresenting ? true : controlsVisible;
     return (
       <div className="h-0 w-full relative z-10 overflow-visible">
         {/* Speech overlay — fills the full stage area via absolute positioning */}
@@ -681,6 +699,7 @@ export function Roundtable({
           audioIndicatorState={audioIndicatorState ?? 'idle'}
           buttonState={enrichedPlaybackView?.buttonState}
           isPaused={isDiscussionPaused || engineMode === 'paused'}
+          showAvatars={showAgentRoster}
         />
 
         {/* Click-outside backdrop to dismiss input/voice */}
@@ -699,7 +718,7 @@ export function Roundtable({
         <div
           className={cn(
             'fixed bottom-0 left-0 z-[40] pointer-events-none flex items-center justify-center transition-all duration-300',
-            controlsVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2',
+            effectiveControlsVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2',
           )}
           style={{ right: chatCollapsed === false ? (chatAreaWidth ?? 320) : 0 }}
         >
@@ -893,6 +912,7 @@ export function Roundtable({
             audioIndicatorState={audioIndicatorState ?? 'idle'}
             buttonState={enrichedPlaybackView?.buttonState}
             isPaused={isDiscussionPaused || engineMode === 'paused'}
+            showAvatars={showAgentRoster}
           />
 
           {/* Dock */}
@@ -1069,10 +1089,10 @@ export function Roundtable({
   return (
     <div
       className={cn(
-        'h-[192px] w-full flex flex-col relative z-10 transition-all duration-300',
+        'h-20 w-full flex flex-col relative z-10 transition-all duration-300',
         isPresenting && !controlsVisible
           ? 'border-t border-transparent bg-transparent backdrop-blur-none'
-          : 'border-t border-gray-100 dark:border-gray-800 bg-white/60 dark:bg-gray-800/60 backdrop-blur-md',
+          : 'border-t border-border bg-card/80 backdrop-blur-md',
       )}
     >
       {/* ── Toolbar strip — merged from CanvasArea ── */}
@@ -1086,7 +1106,8 @@ export function Roundtable({
       </div>
       {/* ── Interaction area — three-column layout ── */}
       <div className="flex-1 flex items-stretch min-h-0">
-        {/* Left: Teacher identity */}
+        {/* Left: Teacher identity — hidden when the agent roster is off */}
+        {showAgentRoster && (
         <div
           className={cn(
             'w-[90px] shrink-0 flex flex-col border-r border-gray-100/50 dark:border-gray-700/50 bg-white/40 dark:bg-gray-900/40 overflow-visible relative transition-opacity duration-300',
@@ -1212,9 +1233,36 @@ export function Roundtable({
             </div>
           </div>
         </div>
+        )}
 
         {/* Center: Interaction stage */}
-        <div className="flex-1 relative mx-3 mb-2">
+        <div ref={discussionFallbackRef} className="flex-1 relative mx-3 mb-2">
+          {/* Fallback discussion ProactiveCard — used when the agent roster is
+              hidden and the teacher/student avatar anchors never mount. */}
+          {!showAgentRoster && (
+            <AnimatePresence>
+              {discussionRequest && (
+                <ProactiveCard
+                  action={discussionRequest}
+                  mode={engineMode === 'paused' ? 'paused' : 'playback'}
+                  anchorRef={discussionFallbackRef}
+                  align="left"
+                  agentName={
+                    presentationDiscussionParticipant?.name ||
+                    presentationDiscussionAgentConfig?.name
+                  }
+                  agentAvatar={
+                    presentationDiscussionParticipant?.avatar ||
+                    presentationDiscussionAgentConfig?.avatar
+                  }
+                  agentColor={presentationDiscussionAgentConfig?.color}
+                  onSkip={() => onDiscussionSkip?.()}
+                  onListen={() => onDiscussionStart?.(discussionRequest)}
+                  onTogglePause={() => onPlayPause?.()}
+                />
+              )}
+            </AnimatePresence>
+          )}
           {/* End flash banner (Issue 3) */}
           <AnimatePresence>
             {endFlashVisible && (
@@ -1585,7 +1633,10 @@ export function Roundtable({
                         onPlayPause?.();
                       }}
                       className={cn(
-                        'relative px-4 pt-2 pb-3 rounded-2xl text-[15px] leading-relaxed transition-all border w-[min(420px,calc(100%-3rem))] group/bubble flex flex-col max-h-[110px]',
+                        'relative px-4 pt-2 pb-3 rounded-2xl text-[15px] leading-relaxed transition-all border group/bubble flex flex-col',
+                        showAgentRoster
+                          ? 'w-[min(420px,calc(100%-3rem))] max-h-[110px]'
+                          : 'w-full max-h-[48px]',
                         bubbleRole === 'teacher' ? 'pl-4 pr-10' : 'pl-4 pr-10',
                         bubbleRole === 'user'
                           ? 'bg-purple-600/95 dark:bg-purple-500/95 backdrop-blur-sm border-purple-400/40 dark:border-purple-300/40 text-white rounded-br-sm shadow-md shadow-purple-300/30 dark:shadow-purple-800/30'
@@ -1598,7 +1649,8 @@ export function Roundtable({
                             : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 text-gray-700 dark:text-gray-200 rounded-bl-sm shadow-sm hover:shadow-md cursor-pointer',
                       )}
                     >
-                      {bubbleRole &&
+                      {showAgentRoster &&
+                        bubbleRole &&
                         (() => {
                           const bubbleAvatar =
                             bubbleRole === 'user'
@@ -1785,7 +1837,8 @@ export function Roundtable({
           </div>
         </div>
 
-        {/* Right: Participants area */}
+        {/* Right: Participants area — hidden when the agent roster is off */}
+        {showAgentRoster && (
         <div
           className={cn(
             'w-[140px] shrink-0 flex flex-col py-3 border-l border-gray-100/50 dark:border-gray-700/50 bg-gray-50/30 dark:bg-gray-900/30 overflow-visible transition-opacity duration-300',
@@ -2108,6 +2161,7 @@ export function Roundtable({
             </div>
           </div>
         </div>
+        )}
       </div>
       {/* close interaction row */}
     </div>
