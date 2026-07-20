@@ -40,7 +40,9 @@
     "ttsPreview": "Preview",
     "ttsPreviewing": "Playing...",
     "interactiveModeHint": "Enable interactive-first mode for more hands-on content",
-    "interactiveModeLabel": "Interactive Mode"
+    "interactiveModeLabel": "Interactive Mode",
+    "mpeModeHint": "Cerebro MPE: transfer-centered path with 4 pedagogical layers",
+    "mpeModeLabel": "Cerebro MPE"
   },
   "export": {
     "pptx": "Export PPTX",
@@ -853,6 +855,13 @@
     "streamNotReadable": "Unable to read generation stream",
     "generatingOutlines": "Drafting Course Outline",
     "generatingOutlinesDesc": "Structuring the learning path...",
+    "mpeDesigning": "Cerebro MPE Design",
+    "mpeDesigningDesc": "Profiling, research, curation, and ECA design...",
+    "mpeHitlOrgTitle": "Organizational validation required",
+    "mpeHitlOrgDesc": "Cerebro MPE paused for human review of critical evidence before continuing design.",
+    "mpeHitlOrgConfirm": "Approve evidence and continue",
+    "mpeHitlLearnerTitle": "Review transfer path (ECA)",
+    "mpeHitlLearnerDesc": "Confirm the 4-layer learning path before materializing scenes.",
     "generatingSlideContent": "Generating Page Content",
     "generatingSlideContentDesc": "Creating slides, quizzes, and interactive content...",
     "generatingActions": "Generating Teaching Actions",

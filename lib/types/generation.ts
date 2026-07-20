@@ -79,6 +79,8 @@ export interface UserRequirements {
   webSearch?: boolean; // Enable web search for richer context
   interactiveMode?: boolean; // Enable Interactive Mode for interactive-first generation
   taskEngineMode?: boolean; // Enable vocational task-engine generation path
+  /** Cerebro MPE design pipeline (4 layers / 8 agents) instead of classic outlines. */
+  mpeMode?: boolean;
 }
 
 // ==================== Stage 1 Output: Scene Outlines (Simplified) ====================
@@ -166,6 +168,14 @@ export interface SceneOutline {
   // Widget fields (required for type === 'interactive' in unified mode)
   widgetType?: WidgetType;
   widgetOutline?: WidgetOutline;
+  /** Cerebro MPE pedagogical layer this scene belongs to. */
+  mpeLayer?: 'panoramica' | 'conceptual' | 'focal' | 'integrativa';
+  /** Why this scene exists for workplace transfer (not just coverage). */
+  mpeTransferJustification?: string;
+  /** Evidence IDs from the MPE Investigator that support this scene. */
+  mpeEvidenceIds?: string[];
+  /** Observable validation criteria for comprehension / application. */
+  mpeValidationCriteria?: string[];
 }
 
 // ==================== Stage 3 Output: Generated Content ====================

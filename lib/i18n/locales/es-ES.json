@@ -40,7 +40,9 @@
     "ttsPreview": "Previsualizar",
     "ttsPreviewing": "Reproduciendo...",
     "interactiveModeHint": "Activa el modo interactivo para contenido más práctico",
-    "interactiveModeLabel": "Modo interactivo"
+    "interactiveModeLabel": "Modo interactivo",
+    "mpeModeHint": "Cerebro MPE: ruta centrada en transferencia con 4 capas pedagógicas",
+    "mpeModeLabel": "Cerebro MPE"
   },
   "export": {
     "pptx": "Exportar PPTX",
@@ -853,6 +855,13 @@
     "streamNotReadable": "No se puede leer el flujo de generación",
     "generatingOutlines": "Creando el esquema del curso",
     "generatingOutlinesDesc": "Estructurando la ruta de aprendizaje...",
+    "mpeDesigning": "Diseño Cerebro MPE",
+    "mpeDesigningDesc": "Perfilado, investigación, curación y diseño del ECA...",
+    "mpeHitlOrgTitle": "Validación organizacional requerida",
+    "mpeHitlOrgDesc": "Cerebro MPE pausó para revisión humana de evidencia crítica antes de continuar el diseño.",
+    "mpeHitlOrgConfirm": "Aprobar evidencia y continuar",
+    "mpeHitlLearnerTitle": "Revisar ruta de transferencia (ECA)",
+    "mpeHitlLearnerDesc": "Confirma la ruta de 4 capas antes de materializar las escenas.",
     "generatingSlideContent": "Generando contenido de la página",
     "generatingSlideContentDesc": "Creando diapositivas, cuestionarios y contenido interactivo...",
     "generatingActions": "Generando acciones de enseñanza",

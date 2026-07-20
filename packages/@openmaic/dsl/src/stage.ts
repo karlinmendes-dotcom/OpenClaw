@@ -119,6 +119,11 @@ export interface Stage {
    * vocational.
    */
   taskEngineMode?: boolean;
+  /**
+   * True when this classroom was generated with Cerebro MPE (transfer-centered
+   * 4-layer design pipeline). Distinct from interactive / vocational modes.
+   */
+  mpeMode?: boolean;
 }
 
 /**

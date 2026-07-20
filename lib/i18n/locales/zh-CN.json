@@ -40,7 +40,9 @@
     "ttsPreview": "试听",
     "ttsPreviewing": "播放中...",
     "interactiveModeHint": "开启深度交互模式，生成更多互动内容",
-    "interactiveModeLabel": "深度交互"
+    "interactiveModeLabel": "深度交互",
+    "mpeModeHint": "Cerebro MPE：以迁移为中心的四层学习路径",
+    "mpeModeLabel": "Cerebro MPE"
   },
   "export": {
     "pptx": "导出 PPTX",
@@ -853,6 +855,13 @@
     "streamNotReadable": "无法读取生成数据流",
     "generatingOutlines": "生成课程大纲",
     "generatingOutlinesDesc": "正在构建学习路径...",
+    "mpeDesigning": "Cerebro MPE 设计",
+    "mpeDesigningDesc": "正在进行画像分析、研究、筛选和 ECA 设计...",
+    "mpeHitlOrgTitle": "需要组织验证",
+    "mpeHitlOrgDesc": "Cerebro MPE 已暂停，等待人工审核关键证据后再继续设计。",
+    "mpeHitlOrgConfirm": "批准证据并继续",
+    "mpeHitlLearnerTitle": "审核迁移路径 (ECA)",
+    "mpeHitlLearnerDesc": "在生成场景前，请确认四层学习路径。",
     "generatingSlideContent": "生成页面内容",
     "generatingSlideContentDesc": "正在创建幻灯片、测验和互动内容...",
     "generatingActions": "生成教学动作",

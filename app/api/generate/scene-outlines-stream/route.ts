@@ -361,6 +361,13 @@ export async function POST(req: NextRequest) {
     const teacherContext = formatTeacherPersonaForPrompt(agents);
 
     // Check if Interactive Mode or server-enabled Task Engine mode is enabled.
+    if (requirements.mpeMode) {
+      return apiError(
+        'INVALID_REQUEST',
+        400,
+        'mpeMode classrooms must use /api/generate/mpe-design instead of scene-outlines-stream',
+      );
+    }
     const interactiveMode = requirements.interactiveMode ?? false;
     const taskEngineMode = resolveVocationalActive(requirements);
     const promptId = taskEngineMode

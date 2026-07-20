@@ -21,6 +21,7 @@ import {
   Upload,
   Sparkles,
   Atom,
+  Brain,
   X,
   Presentation,
 } from 'lucide-react';
@@ -66,12 +67,14 @@ import { useImportClassroom } from '@/lib/import/use-import-classroom';
 import { shouldShowVocationalTestUi } from '@/lib/config/feature-flags';
 import { useImportPptx } from '@/lib/import/use-import-pptx';
 import { InteractiveModeButton } from '@/components/generation/interactive-mode-button';
+import { MpeModeButton } from '@/components/generation/mpe-mode-button';
 
 const log = createLogger('Home');
 
 const WEB_SEARCH_STORAGE_KEY = 'webSearchEnabled';
 const RECENT_OPEN_STORAGE_KEY = 'recentClassroomsOpen';
 const INTERACTIVE_MODE_STORAGE_KEY = 'interactiveModeEnabled';
+const MPE_MODE_STORAGE_KEY = 'mpeModeEnabled';
 
 // PPTX import is still scaffolding: `useImportPptx` has no `onImported` consumer
 // yet, so the flow only logs the parsed slides. Hide the entry point behind a
@@ -85,6 +88,7 @@ interface FormState {
   webSearch: boolean;
   interactiveMode: boolean;
   vocationalTestMode: boolean;
+  mpeMode: boolean;
 }
 
 const initialFormState: FormState = {
@@ -93,6 +97,7 @@ const initialFormState: FormState = {
   webSearch: false,
   interactiveMode: false,
   vocationalTestMode: false,
+  mpeMode: false,
 };
 
 function HomePage() {
@@ -136,9 +141,11 @@ function HomePage() {
     try {
       const savedWebSearch = localStorage.getItem(WEB_SEARCH_STORAGE_KEY);
       const savedInteractiveMode = localStorage.getItem(INTERACTIVE_MODE_STORAGE_KEY);
+      const savedMpeMode = localStorage.getItem(MPE_MODE_STORAGE_KEY);
       const updates: Partial<FormState> = {};
       if (savedWebSearch === 'true') updates.webSearch = true;
       if (savedInteractiveMode === 'true') updates.interactiveMode = true;
+      if (savedMpeMode === 'true') updates.mpeMode = true;
       if (Object.keys(updates).length > 0) {
         setForm((prev) => ({ ...prev, ...updates }));
       }
@@ -278,6 +285,7 @@ function HomePage() {
       if (field === 'webSearch') localStorage.setItem(WEB_SEARCH_STORAGE_KEY, String(value));
       if (field === 'interactiveMode')
         localStorage.setItem(INTERACTIVE_MODE_STORAGE_KEY, String(value));
+      if (field === 'mpeMode') localStorage.setItem(MPE_MODE_STORAGE_KEY, String(value));
       if (field === 'requirement') updateRequirementCache(value as string);
     } catch {
       /* ignore */
@@ -331,9 +339,14 @@ function HomePage() {
         requirement: form.requirement,
         userNickname: userProfile.nickname || undefined,
         userBio: userProfile.bio || undefined,
-        webSearch: form.webSearch || undefined,
-        interactiveMode: form.vocationalTestMode ? true : form.interactiveMode,
-        ...(form.vocationalTestMode ? { taskEngineMode: true } : {}),
+        webSearch: form.webSearch || form.mpeMode || undefined,
+        interactiveMode: form.mpeMode
+          ? false
+          : form.vocationalTestMode
+            ? true
+            : form.interactiveMode,
+        ...(form.vocationalTestMode && !form.mpeMode ? { taskEngineMode: true } : {}),
+        ...(form.mpeMode ? { mpeMode: true } : {}),
       };
 
       let documentSources: SessionDocumentSource[] | undefined;
@@ -561,8 +574,8 @@ function HomePage() {
       >
         {/* ── Logo ── */}
         <motion.img
-          src="/logo-horizontal.png"
-          alt="OpenMAIC"
+          src="/logo-multiversica.png"
+          alt="Multiversica"
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{
@@ -571,7 +584,7 @@ function HomePage() {
             stiffness: 200,
             damping: 20,
           }}
-          className="h-12 md:h-16 mb-2 -ml-2 md:-ml-3"
+          className="h-14 md:h-[4.5rem] mb-3 rounded-md shadow-sm"
         />
 
         {/* ── Slogan ── */}
@@ -632,13 +645,36 @@ function HomePage() {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <InteractiveModeButton
-                    pressed={form.interactiveMode}
+                    pressed={form.interactiveMode && !form.mpeMode}
                     label={t('toolbar.interactiveModeLabel')}
-                    onPressedChange={(pressed) => updateForm('interactiveMode', pressed)}
+                    onPressedChange={(pressed) => {
+                      updateForm('interactiveMode', pressed);
+                      if (pressed) updateForm('mpeMode', false);
+                    }}
                   />
                 </TooltipTrigger>
                 <TooltipContent side="top" className="text-xs">
                   {t('toolbar.interactiveModeHint')}
+                </TooltipContent>
+              </Tooltip>
+
+              {/* Cerebro MPE mode toggle */}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <MpeModeButton
+                    pressed={form.mpeMode}
+                    label={t('toolbar.mpeModeLabel')}
+                    onPressedChange={(pressed) => {
+                      updateForm('mpeMode', pressed);
+                      if (pressed) {
+                        updateForm('interactiveMode', false);
+                        updateForm('vocationalTestMode', false);
+                      }
+                    }}
+                  />
+                </TooltipTrigger>
+                <TooltipContent side="top" className="text-xs">
+                  {t('toolbar.mpeModeHint')}
                 </TooltipContent>
               </Tooltip>
 
@@ -944,7 +980,7 @@ function HomePage() {
 
       {/* Footer — flows with content, at the very end */}
       <div className="mt-auto pt-12 pb-4 text-center text-xs text-muted-foreground/40">
-        OpenMAIC Open Source Project
+        Multiversica
       </div>
     </div>
   );
@@ -1279,9 +1315,14 @@ function ClassroomCard({
   }, [editing]);
 
   const isTaskEngineMode = classroom.taskEngineMode === true;
-  const showModeBadge = classroom.interactiveMode || isTaskEngineMode;
-  const ModeBadgeIcon = isTaskEngineMode ? Sparkles : Atom;
-  const modeBadgeLabel = isTaskEngineMode ? 'Vocational Mode' : t('toolbar.interactiveModeLabel');
+  const isMpeMode = classroom.mpeMode === true;
+  const showModeBadge = classroom.interactiveMode || isTaskEngineMode || isMpeMode;
+  const ModeBadgeIcon = isMpeMode ? Brain : isTaskEngineMode ? Sparkles : Atom;
+  const modeBadgeLabel = isMpeMode
+    ? t('toolbar.mpeModeLabel')
+    : isTaskEngineMode
+      ? 'Vocational Mode'
+      : t('toolbar.interactiveModeLabel');
 
   const startRename = (e: React.MouseEvent) => {
     e.stopPropagation();

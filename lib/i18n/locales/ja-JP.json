@@ -40,7 +40,9 @@
     "ttsPreview": "プレビュー",
     "ttsPreviewing": "再生中...",
     "interactiveModeHint": "インタラクティブ優先モードを有効にして、より実践的なコンテンツを生成",
-    "interactiveModeLabel": "インタラクティブモード"
+    "interactiveModeLabel": "インタラクティブモード",
+    "mpeModeHint": "Cerebro MPE：転移中心の4層ラーニングパス",
+    "mpeModeLabel": "Cerebro MPE"
   },
   "export": {
     "pptx": "PPTXエクスポート",
@@ -853,6 +855,13 @@
     "streamNotReadable": "生成ストリームを読み取れません",
     "generatingOutlines": "コースアウトラインを作成中",
     "generatingOutlinesDesc": "学習パスを構成しています...",
+    "mpeDesigning": "Cerebro MPE デザイン",
+    "mpeDesigningDesc": "プロファイリング、リサーチ、キュレーション、ECA設計を実行中...",
+    "mpeHitlOrgTitle": "組織による検証が必要です",
+    "mpeHitlOrgDesc": "Cerebro MPE は一時停止中です。設計を続行する前に、重要な根拠の人手レビューをお待ちください。",
+    "mpeHitlOrgConfirm": "根拠を承認して続行",
+    "mpeHitlLearnerTitle": "移転パス (ECA) の確認",
+    "mpeHitlLearnerDesc": "シーンを生成する前に、4層の学習パスを確認してください。",
     "generatingSlideContent": "ページコンテンツを生成中",
     "generatingSlideContentDesc": "スライド、クイズ、インタラクティブコンテンツを作成しています...",
     "generatingActions": "ティーチングアクションを生成中",

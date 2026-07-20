@@ -19,9 +19,9 @@ const inter = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'OpenMAIC',
+  title: 'Multiversica',
   description:
-    'The open-source AI interactive classroom. Upload a PDF to instantly generate an immersive, multi-agent learning experience.',
+    'Aprendizaje generativo en un aula interactiva multiagente. Transforma conocimiento organizacional en experiencias de transferencia.',
 };
 
 export default function RootLayout({

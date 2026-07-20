@@ -46,4 +46,8 @@ export const PROMPT_IDS = {
   AGENT_SYSTEM_WB_STUDENT: 'agent-system-wb-student',
   DIRECTOR: 'director',
   PBL_DESIGN: 'pbl-design',
+  MPE_PROFILER: 'mpe-profiler',
+  MPE_INVESTIGATOR: 'mpe-investigator',
+  MPE_CURATOR: 'mpe-curator',
+  MPE_DESIGNER: 'mpe-designer',
 } as const satisfies Record<string, PromptId>;

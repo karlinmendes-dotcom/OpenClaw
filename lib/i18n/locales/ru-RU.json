@@ -40,7 +40,9 @@
     "ttsPreview": "Прослушать",
     "ttsPreviewing": "Воспроизведение...",
     "interactiveModeHint": "Включить интерактивный режим для более практического контента",
-    "interactiveModeLabel": "Интерактивный режим"
+    "interactiveModeLabel": "Интерактивный режим",
+    "mpeModeHint": "Cerebro MPE: путь обучения с 4 слоями, ориентированный на перенос",
+    "mpeModeLabel": "Cerebro MPE"
   },
   "export": {
     "pptx": "Экспорт PPTX",
@@ -853,6 +855,13 @@
     "streamNotReadable": "Не удалось прочитать поток генерации",
     "generatingOutlines": "Создание структуры курса",
     "generatingOutlinesDesc": "Формирование учебной программы...",
+    "mpeDesigning": "Дизайн Cerebro MPE",
+    "mpeDesigningDesc": "Профилирование, исследование, курация и проектирование ECA...",
+    "mpeHitlOrgTitle": "Требуется организационная проверка",
+    "mpeHitlOrgDesc": "Cerebro MPE приостановлен для проверки критических доказательств человеком перед продолжением проектирования.",
+    "mpeHitlOrgConfirm": "Утвердить доказательства и продолжить",
+    "mpeHitlLearnerTitle": "Проверка пути переноса (ECA)",
+    "mpeHitlLearnerDesc": "Подтвердите 4-уровневый путь обучения перед созданием сцен.",
     "generatingSlideContent": "Генерация содержимого страниц",
     "generatingSlideContentDesc": "Создание слайдов, тестов и интерактивного контента...",
     "generatingActions": "Генерация учебных действий",

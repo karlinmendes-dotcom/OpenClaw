@@ -1,4 +1,4 @@
-import { ScanLine, Search, Bot, FileText, LayoutPanelLeft, Clapperboard } from 'lucide-react';
+import { ScanLine, Search, Bot, FileText, LayoutPanelLeft, Clapperboard, Brain } from 'lucide-react';
 import { useSettingsStore } from '@/lib/store/settings';
 import type {
   SceneOutline,
@@ -7,6 +7,7 @@ import type {
   ImageMapping,
   SessionDocumentSource,
 } from '@/lib/types/generation';
+import type { MpeEca, MpeProfileResult, MpeResearchResult } from '@/lib/mpe/types';
 
 // Session state stored in sessionStorage
 export interface GenerationSessionState {
@@ -19,7 +20,7 @@ export interface GenerationSessionState {
   imageMapping?: ImageMapping;
   sceneOutlines?: SceneOutline[] | null;
   currentStep: 'generating' | 'complete';
-  previewPhase?: 'preparing' | 'outline-ready' | 'review' | 'generating-content';
+  previewPhase?: 'preparing' | 'outline-ready' | 'review' | 'generating-content' | 'hitl-org';
   // PDF deferred parsing fields
   pdfStorageKey?: string;
   pdfFileName?: string;
@@ -40,6 +41,11 @@ export interface GenerationSessionState {
   courseTitle?: string;
   // Server-effective vocational mode from the outline generation done event.
   taskEngineMode?: boolean;
+  // Cerebro MPE design artifacts
+  mpeProfile?: MpeProfileResult;
+  mpeResearch?: MpeResearchResult;
+  mpeEca?: MpeEca;
+  mpeHitlOrgReason?: string;
 }
 
 export type GenerationStep = {
@@ -65,8 +71,6 @@ export function getGenerationStepText(
   session: GenerationSessionState | null,
 ) {
   if (step.id === 'pdf-analysis') {
-    // Audio/video use a dedicated string ("Analyzing audio/video") — the
-    // generic document copy ("Analyzing documents") would misdescribe them.
     if (isMediaMaterial(session)) {
       return {
         title: 'generation.analyzingMediaMaterial',
@@ -103,6 +107,13 @@ export const ALL_STEPS: GenerationStep[] = [
     type: 'analysis',
   },
   {
+    id: 'mpe-design',
+    title: 'generation.mpeDesigning',
+    description: 'generation.mpeDesigningDesc',
+    icon: Brain,
+    type: 'writing',
+  },
+  {
     id: 'outline',
     title: 'generation.generatingOutlines',
     description: 'generation.generatingOutlinesDesc',
@@ -133,6 +144,7 @@ export const ALL_STEPS: GenerationStep[] = [
 ];
 
 export const getActiveSteps = (session: GenerationSessionState | null) => {
+  const mpeMode = !!session?.requirements?.mpeMode;
   return ALL_STEPS.filter((step) => {
     if (step.id === 'pdf-analysis') {
       return Boolean(
@@ -141,7 +153,11 @@ export const getActiveSteps = (session: GenerationSessionState | null) => {
       );
     }
     if (step.id === 'web-search') return !!session?.requirements?.webSearch;
-    if (step.id === 'agent-generation') return useSettingsStore.getState().agentMode === 'auto';
+    if (step.id === 'mpe-design') return mpeMode;
+    if (step.id === 'outline') return !mpeMode;
+    if (step.id === 'agent-generation') {
+      return mpeMode || useSettingsStore.getState().agentMode === 'auto';
+    }
     return true;
   });
 };

@@ -27,7 +27,11 @@ export type PromptId =
   | 'agent-system-wb-assistant'
   | 'agent-system-wb-student'
   | 'director'
-  | 'pbl-design';
+  | 'pbl-design'
+  | 'mpe-profiler'
+  | 'mpe-investigator'
+  | 'mpe-curator'
+  | 'mpe-designer';
 
 /**
  * Snippet identifier

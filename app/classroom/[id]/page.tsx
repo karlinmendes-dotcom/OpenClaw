@@ -21,6 +21,9 @@ import {
   runClassroomLoad,
   saveGeneratedAgentsForCurrentLoad,
 } from '@/lib/classroom/load-classroom';
+import { MpeLayerRail } from '@/components/mpe/mpe-layer-rail';
+import { useMpeSimulator } from '@/lib/mpe/runtime/simulator';
+import { evaluateMpeLayerProgress } from '@/lib/mpe/agents/evaluator';
 
 const log = createLogger('Classroom');
 
@@ -29,6 +32,10 @@ export default function ClassroomDetailPage() {
   const classroomId = params?.id as string;
 
   const { loadFromStorage } = useStageStore();
+  const stage = useStageStore((s) => s.stage);
+  const outlines = useStageStore((s) => s.outlines);
+  const currentSceneId = useStageStore((s) => s.currentSceneId);
+  const scenes = useStageStore((s) => s.scenes);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -169,10 +176,60 @@ export default function ClassroomDetailPage() {
     }
   }, [loading, error, generateRemaining]);
 
+  // Cerebro MPE runtime: init simulator when stage is MPE-mode
+  useEffect(() => {
+    if (loading || error || !stage?.mpeMode) {
+      useMpeSimulator.getState().reset();
+      return;
+    }
+    useMpeSimulator.getState().init({
+      stageId: stage.id,
+      sessionId: `mpe_${stage.id}`,
+      ecaId: stage.id,
+      outlines,
+    });
+  }, [loading, error, stage?.id, stage?.mpeMode, outlines]);
+
+  // Advance / complete layers as the learner moves through scenes
+  useEffect(() => {
+    if (!stage?.mpeMode || !currentSceneId) return;
+    const scene = scenes.find((s) => s.id === currentSceneId);
+    if (!scene) return;
+    const outline = outlines.find((o) => o.order === scene.order);
+    const layer = outline?.mpeLayer;
+    if (!layer) return;
+
+    const sim = useMpeSimulator.getState();
+    if (sim.currentLayer !== layer) {
+      void sim.advanceToLayer(layer);
+    }
+
+    // When leaving the last scene of a layer, mark complete + evaluate
+    const layerScenes = outlines.filter((o) => o.mpeLayer === layer);
+    const isLastOfLayer =
+      layerScenes.length > 0 && layerScenes[layerScenes.length - 1]?.order === scene.order;
+    if (isLastOfLayer && !sim.completedLayers.includes(layer)) {
+      void (async () => {
+        await sim.completeLayer(layer);
+        await evaluateMpeLayerProgress({
+          sessionId: sim.sessionId || `mpe_${stage.id}`,
+          stageId: stage.id,
+          ecaId: sim.ecaId || undefined,
+          layer,
+          // Heuristic v1: visiting the layer end counts as provisional mastery
+          mastered: true,
+          score: 0.7,
+          notes: `Capa ${layer} recorrida en classroom`,
+        });
+      })();
+    }
+  }, [stage?.mpeMode, stage?.id, currentSceneId, scenes, outlines]);
+
   return (
     <ThemeProvider>
       <MediaStageProvider value={classroomId}>
-        <div className="h-screen flex flex-col overflow-hidden">
+        <div className="h-screen flex flex-col overflow-hidden relative">
+          {stage?.mpeMode ? <MpeLayerRail /> : null}
           {loading ? (
             <div className="flex-1 flex items-center justify-center bg-gray-50 dark:bg-gray-900">
               <div className="text-center text-muted-foreground">

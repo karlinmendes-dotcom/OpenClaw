@@ -8,7 +8,11 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { OutlinesEditor } from '@/components/generation/outlines-editor';
+import { MpeHitlOrgPanel } from '@/components/generation/mpe-hitl-org-panel';
 import { cn } from '@/lib/utils';
+import { runMpeDesignClient } from './mpe-client';
+import { appendOccEvent } from '@/lib/mpe/occ';
+import { AGENT_COLOR_PALETTE } from '@/lib/constants/agent-defaults';
 import { useStageStore } from '@/lib/store/stage';
 import { useSettingsStore } from '@/lib/store/settings';
 import { useAgentRegistry } from '@/lib/orchestration/registry/store';
@@ -120,6 +124,7 @@ function GenerationPreviewContent() {
   // streaming card mid-stream, or by restoring a session that was already in review).
   // Combined with `reviewOutlineEnabled` to decide whether the post-stream timer fires.
   const outlineReviewIntentRef = useRef(false);
+  const hitlOrgResolveRef = useRef<(() => void) | null>(null);
   const { profiles: voxcpmProfiles } = useVoxCPMVoiceProfiles();
 
   const [session, setSession] = useState<GenerationSessionState | null>(null);
@@ -155,6 +160,26 @@ function GenerationPreviewContent() {
   const activeSteps = getActiveSteps(session);
   const isOutlineReady = session?.previewPhase === 'outline-ready';
   const isReviewingOutlines = session?.previewPhase === 'review';
+  const isHitlOrg = session?.previewPhase === 'hitl-org';
+
+  const waitForHitlOrg = (signal?: AbortSignal) =>
+    new Promise<void>((resolve, reject) => {
+      hitlOrgResolveRef.current = () => {
+        hitlOrgResolveRef.current = null;
+        resolve();
+      };
+      if (signal) {
+        const onAbort = () => {
+          hitlOrgResolveRef.current = null;
+          reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        };
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+    });
 
   const sceneGenerationErrorMessage = (failure: SceneGenerationFailure): string => {
     if (
@@ -572,6 +597,7 @@ function GenerationPreviewContent() {
         updatedAt: Date.now(),
         interactiveMode: !!currentSession.requirements.interactiveMode,
         taskEngineMode: currentSession.taskEngineMode === true,
+        mpeMode: !!currentSession.requirements.mpeMode,
       };
 
       // ── Generate outlines first (infers languageDirective) ──
@@ -579,9 +605,131 @@ function GenerationPreviewContent() {
       let languageDirective = currentSession.languageDirective;
       let courseTitle = currentSession.courseTitle;
 
+      const mpeStepIdx = activeSteps.findIndex((s) => s.id === 'mpe-design');
       const outlineStepIdx = activeSteps.findIndex((s) => s.id === 'outline');
-      setCurrentStepIndex(outlineStepIdx >= 0 ? outlineStepIdx : 0);
-      if (!outlines || outlines.length === 0) {
+      setCurrentStepIndex(
+        currentSession.requirements.mpeMode
+          ? mpeStepIdx >= 0
+            ? mpeStepIdx
+            : 0
+          : outlineStepIdx >= 0
+            ? outlineStepIdx
+            : 0,
+      );
+      if (currentSession.requirements.mpeMode && (!outlines || outlines.length === 0)) {
+        log.debug('=== Cerebro MPE design pipeline ===');
+        setIsOutlineStreaming(true);
+        await appendOccEvent({
+          sessionId: currentSession.sessionId,
+          type: 'phase_activated',
+          phase: 'profiling',
+          payload: { requirement: currentSession.requirements.requirement },
+        });
+
+        let mpeResult = await runMpeDesignClient({
+          sessionId: currentSession.sessionId,
+          requirement: currentSession.requirements.requirement,
+          userNickname: currentSession.requirements.userNickname,
+          userBio: currentSession.requirements.userBio,
+          pdfContent: currentSession.pdfText,
+          researchContext: currentSession.researchContext,
+          headers: getApiHeaders(),
+          signal,
+          bodyExtras: withThinkingConfig({}) as Record<string, unknown>,
+        });
+
+        if (mpeResult.status === 'hitl_org') {
+          await appendOccEvent({
+            sessionId: currentSession.sessionId,
+            type: 'hitl_pause',
+            phase: 'hitl_org',
+            payload: { reason: mpeResult.reason },
+          });
+          const hitlSession: GenerationSessionState = {
+            ...currentSession,
+            previewPhase: 'hitl-org',
+            mpeProfile: mpeResult.profile,
+            mpeResearch: mpeResult.research,
+            mpeHitlOrgReason: mpeResult.reason,
+          };
+          persistSession(hitlSession);
+          currentSession = hitlSession;
+          setIsOutlineStreaming(false);
+          await waitForHitlOrg(signal);
+          await appendOccEvent({
+            sessionId: currentSession.sessionId,
+            type: 'hitl_resolved',
+            phase: 'hitl_org',
+            payload: { resolved: true },
+          });
+
+          mpeResult = await runMpeDesignClient({
+            sessionId: currentSession.sessionId,
+            requirement: currentSession.requirements.requirement,
+            userNickname: currentSession.requirements.userNickname,
+            userBio: currentSession.requirements.userBio,
+            pdfContent: currentSession.pdfText,
+            researchContext: currentSession.researchContext,
+            headers: getApiHeaders(),
+            signal,
+            resumeFrom: 'curator',
+            skipHitlOrg: true,
+            profile: mpeResult.profile || currentSession.mpeProfile,
+            research: mpeResult.research,
+            bodyExtras: withThinkingConfig({}) as Record<string, unknown>,
+          });
+        }
+
+        if (mpeResult.status === 'hitl_org') {
+          throw new Error(t('generation.generationFailed'));
+        }
+
+        outlines = mpeResult.outlines;
+        languageDirective = mpeResult.languageDirective;
+        courseTitle = mpeResult.courseTitle;
+        setIsOutlineStreaming(false);
+        setStreamingOutlines(outlines);
+
+        await appendOccEvent({
+          sessionId: currentSession.sessionId,
+          type: 'eca_designed',
+          phase: 'designing',
+          ecaId: mpeResult.eca.id,
+          payload: {
+            title: mpeResult.eca.title,
+            layers: mpeResult.eca.layers.map((l) => l.layer),
+          },
+        });
+
+        const updatedMpeSession: GenerationSessionState = {
+          ...currentSession,
+          sceneOutlines: outlines,
+          languageDirective,
+          courseTitle,
+          mpeEca: mpeResult.eca,
+          mpeProfile: mpeResult.profile || currentSession.mpeProfile,
+          mpeResearch: mpeResult.research || currentSession.mpeResearch,
+          previewPhase: 'review',
+        };
+        persistSession(updatedMpeSession);
+        currentSession = updatedMpeSession;
+        setStatusMessage('');
+        setIsConfirmingOutlines(false);
+        outlines = await waitForOutlineReviewChoice(outlines, true, signal);
+        clearOutlineReviewTimer();
+        currentSession = {
+          ...currentSession,
+          sceneOutlines: outlines,
+          previewPhase: 'generating-content',
+        };
+        persistSession(currentSession);
+
+        try {
+          localStorage.removeItem('requirementDraft');
+        } catch {
+          /* ignore */
+        }
+      } else if (!outlines || outlines.length === 0) {
         log.debug('=== Generating outlines (SSE) ===');
         setStreamingOutlines([]);
         setIsOutlineStreaming(true);
@@ -751,6 +899,7 @@ function GenerationPreviewContent() {
         throw new Error(t('generation.outlineEmptyResponse'));
       }
       stage.taskEngineMode = currentSession.taskEngineMode === true;
+      stage.mpeMode = !!currentSession.requirements.mpeMode;
 
       // Store languageDirective on the stage
       if (languageDirective) {
@@ -772,7 +921,42 @@ function GenerationPreviewContent() {
         persona?: string;
       }> = [];
 
-      if (settings.agentMode === 'auto') {
+      if (currentSession.requirements.mpeMode && currentSession.mpeEca?.tutorRoles?.length) {
+        const agentStepIdx = activeSteps.findIndex((s) => s.id === 'agent-generation');
+        if (agentStepIdx >= 0) setCurrentStepIndex(agentStepIdx);
+
+        const avatarCycle = [
+          '/avatars/teacher.png',
+          '/avatars/assist.png',
+          '/avatars/thinker.png',
+        ];
+        const mpeAgents = currentSession.mpeEca.tutorRoles.map((tutor, index) => ({
+          id: tutor.id,
+          name: tutor.name,
+          role: tutor.role === 'guide' ? 'teacher' : tutor.role === 'challenger' ? 'assistant' : 'student',
+          persona: tutor.persona,
+          avatar: avatarCycle[index % avatarCycle.length],
+          color: AGENT_COLOR_PALETTE[index % AGENT_COLOR_PALETTE.length],
+          priority: index + 1,
+        }));
+
+        const { saveGeneratedAgents } = await import('@/lib/orchestration/registry/store');
+        const savedIds = await saveGeneratedAgents(stage.id, mpeAgents);
+        settings.setSelectedAgentIds(savedIds);
+        settings.setAgentSelectionIsUserSet(false);
+        stage.agentIds = savedIds;
+        setGeneratedAgents(mpeAgents);
+        setShowAgentReveal(true);
+        await new Promise<void>((resolve) => {
+          agentRevealResolveRef.current = resolve;
+        });
+        agents = mpeAgents.map((a) => ({
+          id: a.id,
+          name: a.name,
+          role: a.role,
+          persona: a.persona,
+        }));
+      } else if (settings.agentMode === 'auto') {
         const agentStepIdx = activeSteps.findIndex((s) => s.id === 'agent-generation');
         if (agentStepIdx >= 0) setCurrentStepIndex(agentStepIdx);
 
@@ -1251,6 +1435,37 @@ function GenerationPreviewContent() {
       : ALL_STEPS[0];
   const activeStepText = getGenerationStepText(activeStep, session);
 
+  if (isHitlOrg) {
+    return (
+      <div className="min-h-[100dvh] w-full bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900 flex flex-col items-center p-4 relative overflow-hidden">
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="absolute top-4 left-4 z-20"
+        >
+          <Button variant="ghost" size="sm" onClick={goBackToHome}>
+            <ArrowLeft className="size-4 mr-2" />
+            {t('generation.backToHome')}
+          </Button>
+        </motion.div>
+        <div className="z-10 w-full max-w-3xl pt-16 pb-8">
+          <MpeHitlOrgPanel
+            reason={session.mpeHitlOrgReason || ''}
+            research={session.mpeResearch}
+            title={t('generation.mpeHitlOrgTitle')}
+            description={t('generation.mpeHitlOrgDesc')}
+            confirmLabel={t('generation.mpeHitlOrgConfirm')}
+            backLabel={t('generation.backToHome')}
+            onBack={goBackToHome}
+            onConfirm={() => {
+              hitlOrgResolveRef.current?.();
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
   if (isReviewingOutlines) {
     const outlineStepIndex = Math.max(
       0,
@@ -1297,12 +1512,16 @@ function GenerationPreviewContent() {
 
             <div className="max-w-2xl space-y-2 text-center mx-auto">
               <h2 className="text-2xl font-bold tracking-tight">
-                {t('generation.reviewOutlineTitle')}
+                {session.requirements.mpeMode
+                  ? t('generation.mpeHitlLearnerTitle')
+                  : t('generation.reviewOutlineTitle')}
               </h2>
               <p className="text-muted-foreground text-sm md:text-base">
-                {isOutlineStreaming
-                  ? t('generation.reviewOutlineStreamingDesc')
-                  : t('generation.reviewOutlineDesc')}
+                {session.requirements.mpeMode
+                  ? t('generation.mpeHitlLearnerDesc')
+                  : isOutlineStreaming
+                    ? t('generation.reviewOutlineStreamingDesc')
+                    : t('generation.reviewOutlineDesc')}
               </p>
             </div>
 
