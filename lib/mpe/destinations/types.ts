@@ -32,4 +32,6 @@ export interface KnowledgeDestination {
   tags?: string[];
   /** Soft priority for ordering (higher first) */
   priority?: number;
+  /** Existing classroom to open instead of generating a new one */
+  classroomId?: string;
 }

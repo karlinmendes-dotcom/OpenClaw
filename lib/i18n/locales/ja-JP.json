@@ -17,6 +17,14 @@
     "freeRequestTitle": "Free request",
     "freeRequestHint": "For needs outside the catalog. Generated with Cerebro MPE.",
     "continueRoutes": "Continue paths",
+    "assignedRoutes": "割り当てられたパス",
+    "assignedRoutesHint": "組織向けに作成・割り当てられたパスです。",
+    "assignedRoutesEmpty": "まだ割り当てられたパスはありません。管理者がここに公開します。",
+    "searchPaths": "パスを検索...",
+    "searchPathsAria": "割り当てられたパスを検索",
+    "searchPathsEmpty": "検索に一致するパスがありません",
+    "exportRouteMissing": "このパスはローカルにないためエクスポートできません。先にインポートするか、一度開いてください。",
+    "pathNotReady": "このパスはまだ開ける状態ではありません。",
     "needProvider": "Configure a model in Settings to start a path."
   },
   "toolbar": {

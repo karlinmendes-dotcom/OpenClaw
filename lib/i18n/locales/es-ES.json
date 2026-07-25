@@ -17,6 +17,14 @@
     "freeRequestTitle": "Solicitud libre",
     "freeRequestHint": "Para necesidades fuera del catálogo. Se genera con Cerebro MPE.",
     "continueRoutes": "Continuar rutas",
+    "assignedRoutes": "Rutas asignadas",
+    "assignedRoutesHint": "Rutas creadas y asignadas a tu organización.",
+    "assignedRoutesEmpty": "Aún no hay rutas asignadas. Tu administrador las publicará aquí.",
+    "searchPaths": "Buscar rutas...",
+    "searchPathsAria": "Buscar rutas asignadas",
+    "searchPathsEmpty": "Ninguna ruta coincide con tu búsqueda",
+    "exportRouteMissing": "Esta ruta no está disponible localmente para exportar. Impórtala primero o ábrela una vez.",
+    "pathNotReady": "Esta ruta aún no está lista para abrir.",
     "needProvider": "Configura un modelo en Ajustes para iniciar una ruta."
   },
   "toolbar": {

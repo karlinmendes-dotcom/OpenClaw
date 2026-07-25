@@ -1,0 +1,42 @@
+rules_version = '2';
+
+// Packaged classroom/stage blobs and tenant assets.
+//
+// Uploads are server-side only (Admin SDK), so clients get read access scoped
+// to their tenant and nothing else.
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function role() {
+      return signedIn() ? request.auth.token.get('role', 'learner') : '';
+    }
+
+    function isPlatformAdmin() {
+      return role() == 'platform_admin';
+    }
+
+    function callerClientId() {
+      return signedIn() ? request.auth.token.get('clientId', '') : '';
+    }
+
+    // Master-tenant library, shared with every client.
+    match /learning-paths/shared/{allPaths=**} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // Tenant-owned packages and assets.
+    match /clients/{clientId}/{allPaths=**} {
+      allow read: if isPlatformAdmin() || (signedIn() && callerClientId() == clientId);
+      allow write: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "firestore": [
+    {
+      "database": "ariadna",
+      "rules": "firestore.rules",
+      "indexes": "firestore.indexes.json"
+    }
+  ],
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "auth": {
+    "providers": {
+      "anonymous": false,
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Multiversica ARIADNA",
+        "authorizedRedirectUris": ["http://localhost"]
+      }
+    },
+    "authorizedDomains": ["localhost", "ariadna-a765e.firebaseapp.com", "ariadna-a765e.web.app"]
+  },
+  "emulators": {
+    "auth": { "port": 9099 },
+    "firestore": { "port": 8080 },
+    "storage": { "port": 9199 },
+    "ui": { "enabled": true }
+  }
+}

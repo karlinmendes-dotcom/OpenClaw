@@ -17,6 +17,14 @@
     "freeRequestTitle": "Free request",
     "freeRequestHint": "For needs outside the catalog. Generated with Cerebro MPE.",
     "continueRoutes": "Continue paths",
+    "assignedRoutes": "已分配的路径",
+    "assignedRoutesHint": "为您的组织创建并分配的路径。",
+    "assignedRoutesEmpty": "尚未分配路径。管理员将在此发布。",
+    "searchPaths": "搜索路径...",
+    "searchPathsAria": "搜索已分配的路径",
+    "searchPathsEmpty": "没有符合搜索条件的路径",
+    "exportRouteMissing": "此路径在本地不可用，无法导出。请先导入或打开一次。",
+    "pathNotReady": "此路径尚未准备好打开。",
     "needProvider": "Configure a model in Settings to start a path."
   },
   "toolbar": {

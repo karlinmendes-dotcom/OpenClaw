@@ -17,6 +17,14 @@
     "freeRequestTitle": "Free request",
     "freeRequestHint": "For needs outside the catalog. Generated with Cerebro MPE.",
     "continueRoutes": "Continue paths",
+    "assignedRoutes": "المسارات المعيّنة",
+    "assignedRoutesHint": "مسارات تم إنشاؤها وتعيينها لمؤسستك.",
+    "assignedRoutesEmpty": "لا توجد مسارات معيّنة بعد. سيقوم المسؤول بنشرها هنا.",
+    "searchPaths": "ابحث عن المسارات...",
+    "searchPathsAria": "البحث في المسارات المعيّنة",
+    "searchPathsEmpty": "لا توجد مسارات تطابق بحثك",
+    "exportRouteMissing": "هذا المسار غير متوفر محليًا للتصدير. قم باستيراده أولاً أو افتحه مرة واحدة.",
+    "pathNotReady": "هذا المسار غير جاهز للفتح بعد.",
     "needProvider": "Configure a model in Settings to start a path."
   },
   "toolbar": {

@@ -17,6 +17,14 @@
     "freeRequestTitle": "Free request",
     "freeRequestHint": "For needs outside the catalog. Generated with Cerebro MPE.",
     "continueRoutes": "Continue paths",
+    "assignedRoutes": "할당된 경로",
+    "assignedRoutesHint": "조직에 생성되어 할당된 경로입니다.",
+    "assignedRoutesEmpty": "아직 할당된 경로가 없습니다. 관리자가 여기에 게시할 예정입니다.",
+    "searchPaths": "경로 검색...",
+    "searchPathsAria": "할당된 경로 검색",
+    "searchPathsEmpty": "검색과 일치하는 경로가 없습니다",
+    "exportRouteMissing": "이 경로는 로컬에 없어 내보낼 수 없습니다. 먼저 가져오거나 한 번 열어 보세요.",
+    "pathNotReady": "이 경로는 아직 열 수 없습니다.",
     "needProvider": "Configure a model in Settings to start a path."
   },
   "toolbar": {

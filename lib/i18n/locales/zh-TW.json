@@ -17,6 +17,14 @@
     "freeRequestTitle": "Free request",
     "freeRequestHint": "For needs outside the catalog. Generated with Cerebro MPE.",
     "continueRoutes": "Continue paths",
+    "assignedRoutes": "已指派的路徑",
+    "assignedRoutesHint": "為您的組織建立並指派的路徑。",
+    "assignedRoutesEmpty": "尚未指派路徑。管理員將在此發布。",
+    "searchPaths": "搜尋路徑...",
+    "searchPathsAria": "搜尋已指派的路徑",
+    "searchPathsEmpty": "沒有符合搜尋條件的路徑",
+    "exportRouteMissing": "此路徑在本機不可用，無法匯出。請先匯入或開啟一次。",
+    "pathNotReady": "此路徑尚未準備好開啟。",
     "needProvider": "Configure a model in Settings to start a path."
   },
   "toolbar": {

@@ -17,6 +17,14 @@
     "freeRequestTitle": "Free request",
     "freeRequestHint": "For needs outside the catalog. Generated with Cerebro MPE.",
     "continueRoutes": "Continue paths",
+    "assignedRoutes": "Assigned paths",
+    "assignedRoutesHint": "Paths created and assigned to your organization.",
+    "assignedRoutesEmpty": "No paths assigned yet. Your administrator will publish them here.",
+    "searchPaths": "Search paths...",
+    "searchPathsAria": "Search assigned paths",
+    "searchPathsEmpty": "No paths match your search",
+    "exportRouteMissing": "This path isn't available locally to export. Import it first or open it once.",
+    "pathNotReady": "This path isn't ready to open yet.",
     "needProvider": "Configure a model in Settings to start a path."
   },
   "toolbar": {

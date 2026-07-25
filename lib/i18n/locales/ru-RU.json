@@ -17,6 +17,14 @@
     "freeRequestTitle": "Free request",
     "freeRequestHint": "For needs outside the catalog. Generated with Cerebro MPE.",
     "continueRoutes": "Continue paths",
+    "assignedRoutes": "Назначенные маршруты",
+    "assignedRoutesHint": "Маршруты, созданные и назначенные вашей организации.",
+    "assignedRoutesEmpty": "Пока нет назначенных маршрутов. Администратор опубликует их здесь.",
+    "searchPaths": "Поиск маршрутов...",
+    "searchPathsAria": "Поиск назначенных маршрутов",
+    "searchPathsEmpty": "Нет маршрутов, соответствующих вашему запросу",
+    "exportRouteMissing": "Этот маршрут недоступен локально для экспорта. Сначала импортируйте его или откройте один раз.",
+    "pathNotReady": "Этот маршрут пока не готов к открытию.",
     "needProvider": "Configure a model in Settings to start a path."
   },
   "toolbar": {

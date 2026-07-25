@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { SESSION_COOKIE_NAME } from '@/lib/firebase/config';
+import { isAuthEnforced, isPublicPath } from '@/lib/firebase/enforcement';
 
 /** Convert string to Uint8Array */
 function encode(str: string): Uint8Array {
@@ -41,23 +43,47 @@ async function verifyToken(token: string, accessCode: string): Promise<boolean> 
   return mismatch === 0;
 }
 
-export async function middleware(request: NextRequest) {
-  const accessCode = process.env.ACCESS_CODE;
-  if (!accessCode) {
-    return NextResponse.next();
+/**
+ * Coarse session gate. The Edge runtime cannot run the Admin SDK, so this only
+ * checks that a session cookie is present — the cookie's signature is verified
+ * server-side by `getSessionUser()` in route handlers and server components.
+ * Treat this as routing, not as the security boundary.
+ */
+function firebaseSessionGate(request: NextRequest): NextResponse | null {
+  if (!isAuthEnforced()) return null;
+
+  const { pathname, search } = request.nextUrl;
+  if (isPublicPath(pathname)) return null;
+
+  if (request.cookies.get(SESSION_COOKIE_NAME)?.value) return null;
+
+  if (pathname.startsWith('/api/')) {
+    return NextResponse.json(
+      { success: false, errorCode: 'UNAUTHENTICATED', error: 'Authentication required' },
+      { status: 401 },
+    );
   }
+
+  const loginUrl = new URL('/login', request.url);
+  loginUrl.searchParams.set('next', `${pathname}${search}`);
+  return NextResponse.redirect(loginUrl);
+}
+
+async function accessCodeGate(request: NextRequest): Promise<NextResponse | null> {
+  const accessCode = process.env.ACCESS_CODE;
+  if (!accessCode) return null;
 
   const { pathname } = request.nextUrl;
 
   // Whitelist: access-code endpoints, health check
   if (pathname.startsWith('/api/access-code/') || pathname === '/api/health') {
-    return NextResponse.next();
+    return null;
   }
 
   // Check cookie — validate HMAC signature, not just existence
   const cookie = request.cookies.get('openmaic_access');
   if (cookie?.value && (await verifyToken(cookie.value, accessCode))) {
-    return NextResponse.next();
+    return null;
   }
 
   // API requests without valid cookie → 401
@@ -69,6 +95,16 @@ export async function middleware(request: NextRequest) {
   }
 
   // Page requests → let through, frontend shows modal
+  return null;
+}
+
+export async function middleware(request: NextRequest) {
+  const blockedByAccessCode = await accessCodeGate(request);
+  if (blockedByAccessCode) return blockedByAccessCode;
+
+  const blockedBySession = firebaseSessionGate(request);
+  if (blockedBySession) return blockedBySession;
+
   return NextResponse.next();
 }
 

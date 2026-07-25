@@ -1,0 +1,176 @@
+/**
+ * Multi-tenant data model.
+ *
+ * Hierarchy: platform → client (tenant) → group → user.
+ * Learning paths live at platform level and become visible to a learner only
+ * through an assignment that targets their client, one of their groups, or
+ * the user directly.
+ */
+
+/**
+ * Roles are stored as Firebase custom claims so they can be checked inside
+ * Firestore/Storage rules without an extra read.
+ *
+ * - `platform_admin`: master tenant. Sees every client, owns the path library.
+ * - `client_admin`: administers one client — groups, users, assignments.
+ * - `manager`: reads dashboards for their groups, cannot mutate the catalog.
+ * - `learner`: final user. Sees only assigned paths and their own scorecard.
+ */
+export type UserRole = 'platform_admin' | 'client_admin' | 'manager' | 'learner';
+
+export const USER_ROLES: readonly UserRole[] = [
+  'platform_admin',
+  'client_admin',
+  'manager',
+  'learner',
+] as const;
+
+/** Custom claims attached to every authenticated user. */
+export interface AriadnaClaims {
+  role: UserRole;
+  /** Tenant the user belongs to. Absent only for `platform_admin`. */
+  clientId?: string;
+  /** Groups the user belongs to, denormalized into the token for rule checks. */
+  groupIds?: string[];
+}
+
+/** Shape returned to the app once a session cookie has been verified. */
+export interface SessionUser {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+  role: UserRole;
+  clientId: string | null;
+  groupIds: string[];
+}
+
+export interface ClientRecord {
+  id: string;
+  name: string;
+  /** URL-safe short name, unique across the platform. */
+  slug: string;
+  status: 'active' | 'suspended';
+  /** Optional per-tenant branding overrides. */
+  branding?: {
+    logoUrl?: string;
+    primaryColor?: string;
+  };
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface GroupRecord {
+  id: string;
+  clientId: string;
+  name: string;
+  description?: string;
+  /** UIDs of managers who read this group's dashboard. */
+  managerUids: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface UserRecord {
+  /** Mirrors the Firebase Auth uid. */
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+  role: UserRole;
+  clientId: string | null;
+  groupIds: string[];
+  status: 'active' | 'disabled';
+  createdAt: number;
+  updatedAt: number;
+  lastLoginAt?: number;
+}
+
+/**
+ * A learning path is the admin-managed version of what used to be a hardcoded
+ * knowledge destination. Its `requirementPrompt` still seeds MPE generation.
+ */
+export interface LearningPathRecord {
+  id: string;
+  title: string;
+  summary: string;
+  operationalProblem: string;
+  evidenceRefs: string[];
+  transferCriteria: string[];
+  owner: string;
+  ownerLabel: string;
+  requirementPrompt: string;
+  tags: string[];
+  priority: number;
+  status: 'draft' | 'published' | 'archived';
+  /**
+   * Owning tenant, or `null` for paths authored by the master tenant and
+   * offered to every client.
+   */
+  clientId: string | null;
+  /** When set, opening this path loads an existing classroom instead of generating. */
+  classroomId?: string;
+  /** Storage path of the pre-generated classroom package, when packaged. */
+  packagePath?: string;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Who a path is visible to. Evaluated as a union across all assignments. */
+export interface PathAssignmentRecord {
+  id: string;
+  pathId: string;
+  clientId: string;
+  /** `client` targets everyone in the tenant. */
+  scope: 'client' | 'group' | 'user';
+  /** Required when scope is `group`. */
+  groupId?: string;
+  /** Required when scope is `user`. */
+  uid?: string;
+  /** Learners see the path but completion is not required. */
+  mandatory: boolean;
+  dueAt?: number;
+  assignedBy: string;
+  createdAt: number;
+}
+
+/** Per-criterion mastery, produced by the scorecard agent. */
+export interface CriterionScore {
+  criterion: string;
+  /** 0–100 mastery estimate. */
+  score: number;
+  evidenceCount: number;
+  lastEvidenceAt?: number;
+}
+
+export interface ScorecardRecord {
+  /** `${uid}_${pathId}` — one scorecard per learner per path. */
+  id: string;
+  uid: string;
+  clientId: string;
+  pathId: string;
+  groupIds: string[];
+  status: 'not_started' | 'in_progress' | 'completed';
+  /** 0–100 weighted roll-up of `criteria`. */
+  overallScore: number;
+  /** 0–100 share of the path's scenes completed. */
+  progress: number;
+  criteria: CriterionScore[];
+  occEventCount: number;
+  timeSpentMs: number;
+  startedAt?: number;
+  completedAt?: number;
+  updatedAt: number;
+}
+
+/** Firestore collection names, centralized to avoid typo drift. */
+export const COLLECTIONS = {
+  clients: 'clients',
+  groups: 'groups',
+  users: 'users',
+  learningPaths: 'learningPaths',
+  pathAssignments: 'pathAssignments',
+  scorecards: 'scorecards',
+  occEvents: 'occEvents',
+} as const;

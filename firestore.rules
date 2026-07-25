@@ -1,0 +1,134 @@
+rules_version = '2';
+
+// Multi-tenant isolation for ARIADNA.
+//
+// Every decision is made from custom claims (role / clientId / groupIds) set by
+// the Admin SDK, so no rule needs an extra document read. Writes that change
+// tenancy or scores are denied to clients outright: they go through the Admin
+// SDK, which bypasses these rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function claims() {
+      return request.auth.token;
+    }
+
+    function role() {
+      return signedIn() ? claims().get('role', 'learner') : '';
+    }
+
+    function isPlatformAdmin() {
+      return role() == 'platform_admin';
+    }
+
+    function callerClientId() {
+      return signedIn() ? claims().get('clientId', '') : '';
+    }
+
+    function callerGroupIds() {
+      return signedIn() ? claims().get('groupIds', []) : [];
+    }
+
+    // Same tenant, or the master tenant which sees everything.
+    function inClient(clientId) {
+      return isPlatformAdmin() || (signedIn() && callerClientId() == clientId);
+    }
+
+    function isClientAdmin(clientId) {
+      return isPlatformAdmin() || (role() == 'client_admin' && callerClientId() == clientId);
+    }
+
+    function isManagerOrAbove(clientId) {
+      return isClientAdmin(clientId) || (role() == 'manager' && callerClientId() == clientId);
+    }
+
+    // ── Tenants ────────────────────────────────────────────────────────────
+    // Readable by their own members so the UI can show branding; only the
+    // master tenant creates or renames them.
+    match /clients/{clientId} {
+      allow read: if inClient(clientId);
+      allow write: if isPlatformAdmin();
+    }
+
+    // ── Groups ─────────────────────────────────────────────────────────────
+    match /groups/{groupId} {
+      allow read: if signedIn() && inClient(resource.data.clientId);
+      allow create: if isClientAdmin(request.resource.data.clientId);
+      allow update, delete: if isClientAdmin(resource.data.clientId);
+    }
+
+    // ── Users ──────────────────────────────────────────────────────────────
+    // A learner reads only their own profile. Role, clientId and groupIds are
+    // claim-backed and must never be self-assigned, so all writes are
+    // server-side.
+    match /users/{uid} {
+      allow read: if signedIn() && (
+        request.auth.uid == uid || isManagerOrAbove(resource.data.clientId)
+      );
+      allow write: if false;
+    }
+
+    // ── Learning paths ─────────────────────────────────────────────────────
+    // Published paths are readable by the tenant they belong to; paths with
+    // clientId == null belong to the master library and are readable by any
+    // signed-in user. Visibility for a specific learner is narrowed further by
+    // assignments, resolved server-side.
+    match /learningPaths/{pathId} {
+      allow read: if signedIn() && (
+        isPlatformAdmin() ||
+        (resource.data.status == 'published' &&
+          (resource.data.clientId == null || resource.data.clientId == callerClientId())) ||
+        (resource.data.clientId != null && isClientAdmin(resource.data.clientId))
+      );
+      allow create: if isClientAdmin(request.resource.data.get('clientId', ''));
+      allow update, delete: if resource.data.clientId == null
+        ? isPlatformAdmin()
+        : isClientAdmin(resource.data.clientId);
+    }
+
+    // ── Assignments ────────────────────────────────────────────────────────
+    // A learner may read the assignments that reach them, so the client can
+    // render its catalog without a round trip.
+    match /pathAssignments/{assignmentId} {
+      allow read: if signedIn() && inClient(resource.data.clientId) && (
+        isManagerOrAbove(resource.data.clientId) ||
+        resource.data.scope == 'client' ||
+        (resource.data.scope == 'group' &&
+          callerGroupIds().hasAny([resource.data.get('groupId', '')])) ||
+        (resource.data.scope == 'user' && resource.data.get('uid', '') == request.auth.uid)
+      );
+      allow create: if isClientAdmin(request.resource.data.clientId);
+      allow update, delete: if isClientAdmin(resource.data.clientId);
+    }
+
+    // ── Scorecards ─────────────────────────────────────────────────────────
+    // Learners read their own; managers and admins read their tenant's. Scores
+    // are produced by the scorecard agent through the Admin SDK.
+    match /scorecards/{scorecardId} {
+      allow read: if signedIn() && (
+        resource.data.uid == request.auth.uid || isManagerOrAbove(resource.data.clientId)
+      );
+      allow write: if false;
+    }
+
+    // ── OCC events ─────────────────────────────────────────────────────────
+    // Append-only telemetry. A learner may write their own events but never
+    // read back or amend the log.
+    match /occEvents/{eventId} {
+      allow read: if signedIn() && isManagerOrAbove(resource.data.get('clientId', ''));
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.get('clientId', '') == callerClientId();
+      allow update, delete: if false;
+    }
+
+    // Anything not matched above is denied.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

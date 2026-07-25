@@ -17,6 +17,14 @@
     "freeRequestTitle": "Free request",
     "freeRequestHint": "For needs outside the catalog. Generated with Cerebro MPE.",
     "continueRoutes": "Continue paths",
+    "assignedRoutes": "Rotas atribuídas",
+    "assignedRoutesHint": "Rotas criadas e atribuídas à sua organização.",
+    "assignedRoutesEmpty": "Nenhuma rota atribuída ainda. Seu administrador as publicará aqui.",
+    "searchPaths": "Buscar rotas...",
+    "searchPathsAria": "Buscar rotas atribuídas",
+    "searchPathsEmpty": "Nenhuma rota corresponde à sua busca",
+    "exportRouteMissing": "Esta rota não está disponível localmente para exportar. Importe-a primeiro ou abra-a uma vez.",
+    "pathNotReady": "Esta rota ainda não está pronta para abrir.",
     "needProvider": "Configure a model in Settings to start a path."
   },
   "toolbar": {
