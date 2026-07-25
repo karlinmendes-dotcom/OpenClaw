@@ -131,56 +131,70 @@ export async function setUserClaims(uid: string, claims: AriadnaClaims): Promise
 }
 
 /**
- * Ensures a `users` document exists for a freshly authenticated uid. New users
- * default to `learner` with no tenant until an admin assigns one.
+ * Updates profile fields on an existing `users` document.
+ * Does NOT provision new accounts — only admins create users.
  */
-export async function ensureUserRecord(
+export async function touchProvisionedUserProfile(
   uid: string,
   profile: Partial<Pick<UserRecord, 'email' | 'displayName' | 'photoURL'>>,
-): Promise<void> {
+): Promise<UserRecord> {
   const db = getAdminDb();
-  if (!db) return;
+  if (!db) throw new Error('Firestore Admin is not configured');
 
   const ref = db.collection(COLLECTIONS.users).doc(uid);
   const snapshot = await ref.get();
-  const now = Date.now();
-
   if (!snapshot.exists) {
-    const record: UserRecord = {
-      uid,
-      email: profile.email ?? null,
-      displayName: profile.displayName ?? null,
-      photoURL: profile.photoURL ?? null,
-      role: 'learner',
-      clientId: null,
-      groupIds: [],
-      status: 'active',
-      createdAt: now,
-      updatedAt: now,
-    };
-    await ref.set(record);
-    return;
+    const error = new Error('User is not provisioned');
+    error.name = 'UserNotProvisionedError';
+    throw error;
   }
 
+  const existing = snapshot.data() as UserRecord;
+  if (existing.status === 'disabled') {
+    const error = new Error('User is disabled');
+    error.name = 'UserDisabledError';
+    throw error;
+  }
+
+  const now = Date.now();
   await ref.set(
     {
       ...(profile.email !== undefined ? { email: profile.email } : {}),
       ...(profile.displayName !== undefined ? { displayName: profile.displayName } : {}),
       ...(profile.photoURL !== undefined ? { photoURL: profile.photoURL } : {}),
       updatedAt: now,
+      lastLoginAt: now,
     },
     { merge: true },
   );
+
+  return {
+    ...existing,
+    email: profile.email !== undefined ? (profile.email ?? null) : existing.email,
+    displayName:
+      profile.displayName !== undefined ? (profile.displayName ?? null) : existing.displayName,
+    photoURL: profile.photoURL !== undefined ? (profile.photoURL ?? null) : existing.photoURL,
+    updatedAt: now,
+    lastLoginAt: now,
+  };
+}
+
+/** @deprecated Use touchProvisionedUserProfile — self-signup provisioning is closed. */
+export async function ensureUserRecord(
+  uid: string,
+  profile: Partial<Pick<UserRecord, 'email' | 'displayName' | 'photoURL'>>,
+): Promise<void> {
+  await touchProvisionedUserProfile(uid, profile);
 }
 
 async function touchLastLogin(uid: string): Promise<void> {
   const db = getAdminDb();
   if (!db) return;
   try {
-    await db
-      .collection(COLLECTIONS.users)
-      .doc(uid)
-      .set({ lastLoginAt: Date.now() }, { merge: true });
+    const ref = db.collection(COLLECTIONS.users).doc(uid);
+    const snapshot = await ref.get();
+    if (!snapshot.exists) return;
+    await ref.set({ lastLoginAt: Date.now() }, { merge: true });
   } catch (error) {
     log.debug('Could not record lastLoginAt:', error);
   }

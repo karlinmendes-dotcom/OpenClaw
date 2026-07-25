@@ -8,22 +8,24 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/lib/hooks/use-auth';
-import { cn } from '@/lib/utils';
-
-type Mode = 'signin' | 'signup';
 
 /** Maps Firebase Auth error codes to messages a learner can act on. */
 function describeAuthError(error: unknown): string {
+  const message = error instanceof Error ? error.message : '';
+  if (
+    message.includes('no está habilitada') ||
+    message.includes('deshabilitada') ||
+    message.includes('not provisioned')
+  ) {
+    return message;
+  }
+
   const code = (error as { code?: string })?.code ?? '';
   switch (code) {
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
       return 'Correo o contraseña incorrectos.';
-    case 'auth/email-already-in-use':
-      return 'Ese correo ya tiene una cuenta. Inicia sesión.';
-    case 'auth/weak-password':
-      return 'La contraseña debe tener al menos 6 caracteres.';
     case 'auth/too-many-requests':
       return 'Demasiados intentos. Espera un momento e inténtalo de nuevo.';
     case 'auth/popup-closed-by-user':
@@ -33,16 +35,15 @@ function describeAuthError(error: unknown): string {
     case 'auth/operation-not-allowed':
       return 'Ese método de acceso no está habilitado en Firebase Authentication.';
     default:
-      return error instanceof Error ? error.message : 'No se pudo iniciar sesión.';
+      return message || 'No se pudo iniciar sesión.';
   }
 }
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { enabled, loading, user, signInWithEmail, signUpWithEmail, signInWithGoogle } = useAuth();
+  const { enabled, loading, user, signInWithEmail, signInWithGoogle } = useAuth();
 
-  const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -59,11 +60,7 @@ function LoginForm() {
     setError(null);
     setSubmitting(true);
     try {
-      if (mode === 'signup') {
-        await signUpWithEmail(email, password);
-      } else {
-        await signInWithEmail(email, password);
-      }
+      await signInWithEmail(email, password);
       router.replace(nextPath);
     } catch (err) {
       setError(describeAuthError(err));
@@ -111,7 +108,11 @@ function LoginForm() {
           className="h-12 mb-4 invert dark:invert-0"
         />
         <p className="font-[family-name:var(--font-mv-display)] text-center text-base text-foreground tracking-tight">
-          {mode === 'signin' ? 'Entra a tu ruta de aprendizaje' : 'Crea tu cuenta'}
+          Entra a tu ruta de aprendizaje
+        </p>
+        <p className="mt-2 text-center text-xs text-muted-foreground max-w-[22rem]">
+          El acceso es solo por invitación. Si aún no tienes cuenta, pide a tu administrador que te
+          agregue desde el panel.
         </p>
       </div>
 
@@ -134,7 +135,7 @@ function LoginForm() {
           <Input
             id="password"
             type="password"
-            autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+            autoComplete="current-password"
             required
             minLength={6}
             value={password}
@@ -151,7 +152,7 @@ function LoginForm() {
 
         <Button type="submit" className="w-full" disabled={submitting}>
           {submitting && <Loader2 className="size-4 animate-spin" />}
-          {mode === 'signin' ? 'Entrar' : 'Crear cuenta'}
+          Entrar
         </Button>
       </form>
 
@@ -164,20 +165,6 @@ function LoginForm() {
       <Button variant="outline" className="w-full" onClick={handleGoogle} disabled={submitting}>
         Continuar con Google
       </Button>
-
-      <p className="mt-6 text-center text-xs text-muted-foreground">
-        {mode === 'signin' ? '¿No tienes cuenta?' : '¿Ya tienes cuenta?'}{' '}
-        <button
-          type="button"
-          onClick={() => {
-            setMode(mode === 'signin' ? 'signup' : 'signin');
-            setError(null);
-          }}
-          className={cn('font-medium text-foreground underline-offset-4 hover:underline')}
-        >
-          {mode === 'signin' ? 'Crear una' : 'Iniciar sesión'}
-        </button>
-      </p>
     </motion.div>
   );
 }

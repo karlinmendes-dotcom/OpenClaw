@@ -3,7 +3,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   GoogleAuthProvider,
-  createUserWithEmailAndPassword,
   onIdTokenChanged,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -28,7 +27,7 @@ interface AuthContextValue {
   /** Server-verified session, including role and tenant. */
   user: SessionUser | null;
   signInWithEmail: (email: string, password: string) => Promise<void>;
-  signUpWithEmail: (email: string, password: string) => Promise<void>;
+  /** Existing Google accounts only — new Google identities are rejected server-side. */
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
   /** Re-reads the session, e.g. after an admin changed the user's role. */
@@ -69,6 +68,12 @@ async function exchangeIdToken(firebaseUser: User): Promise<SessionUser | null> 
 
   if (!response.ok) {
     const detail = await response.json().catch(() => null);
+    // Drop the client Auth session so a rejected Google identity does not linger.
+    try {
+      await firebaseSignOut(getFirebaseAuth());
+    } catch {
+      /* ignore */
+    }
     throw new Error(detail?.error ?? 'Could not establish a session');
   }
 
@@ -108,12 +113,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Keeps the cookie in sync when the SDK silently refreshes the ID token
     // (hourly) or when the user signs out from another tab.
     const unsubscribe = onIdTokenChanged(getFirebaseAuth(), async (firebaseUser) => {
-      if (cancelled || !firebaseUser) return;
+      if (cancelled) return;
+      if (!firebaseUser) {
+        setUser(null);
+        return;
+      }
       try {
         const session = await exchangeIdToken(firebaseUser);
         if (!cancelled) setUser(session);
       } catch (error) {
         log.warn('Token refresh could not be persisted:', error);
+        if (!cancelled) setUser(null);
       }
     });
 
@@ -125,11 +135,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithEmail = useCallback(async (email: string, password: string) => {
     const credential = await signInWithEmailAndPassword(getFirebaseAuth(), email, password);
-    setUser(await exchangeIdToken(credential.user));
-  }, []);
-
-  const signUpWithEmail = useCallback(async (email: string, password: string) => {
-    const credential = await createUserWithEmailAndPassword(getFirebaseAuth(), email, password);
     setUser(await exchangeIdToken(credential.user));
   }, []);
 
@@ -153,12 +158,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       loading,
       user,
       signInWithEmail,
-      signUpWithEmail,
       signInWithGoogle,
       signOut,
       refresh,
     }),
-    [enabled, loading, user, signInWithEmail, signUpWithEmail, signInWithGoogle, signOut, refresh],
+    [enabled, loading, user, signInWithEmail, signInWithGoogle, signOut, refresh],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

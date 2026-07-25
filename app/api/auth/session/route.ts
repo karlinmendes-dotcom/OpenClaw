@@ -1,10 +1,10 @@
 import { apiError, apiSuccess } from '@/lib/server/api-response';
-import { isAdminConfigured } from '@/lib/firebase/admin';
+import { getAdminAuth, isAdminConfigured } from '@/lib/firebase/admin';
 import {
   clearSessionCookie,
   createSessionCookie,
-  ensureUserRecord,
   getSessionUser,
+  touchProvisionedUserProfile,
 } from '@/lib/firebase/session';
 import { createLogger } from '@/lib/logger';
 
@@ -21,7 +21,11 @@ interface SessionBody {
   };
 }
 
-/** Exchange a Firebase ID token for an httpOnly session cookie. */
+/**
+ * Exchange a Firebase ID token for an httpOnly session cookie.
+ * Only users previously provisioned by an admin (Firestore `users/{uid}`) may
+ * establish a session — public self-signup is closed.
+ */
 export async function POST(request: Request) {
   if (!isAdminConfigured()) {
     return apiError('NOT_CONFIGURED', 503, 'Firebase Admin is not configured on this server');
@@ -39,21 +43,45 @@ export async function POST(request: Request) {
   }
 
   try {
+    const auth = getAdminAuth();
+    if (!auth) {
+      return apiError('NOT_CONFIGURED', 503, 'Firebase Auth Admin is not configured');
+    }
+
+    // Verify first so we know the uid before minting a cookie.
+    const decoded = await auth.verifyIdToken(body.idToken, true);
+
+    try {
+      await touchProvisionedUserProfile(decoded.uid, {
+        email: body.profile?.email ?? decoded.email ?? null,
+        displayName: body.profile?.displayName ?? (decoded.name as string | undefined) ?? null,
+        photoURL: body.profile?.photoURL ?? (decoded.picture as string | undefined) ?? null,
+      });
+    } catch (provisionError) {
+      const name = (provisionError as Error)?.name;
+      if (name === 'UserNotProvisionedError') {
+        return apiError(
+          'FORBIDDEN',
+          403,
+          'Tu cuenta no está habilitada. Pide a un administrador que te invite.',
+        );
+      }
+      if (name === 'UserDisabledError') {
+        return apiError('FORBIDDEN', 403, 'Tu cuenta está deshabilitada.');
+      }
+      throw provisionError;
+    }
+
     await createSessionCookie(body.idToken);
     const user = await getSessionUser();
     if (!user) {
       return apiError('INVALID_CREDENTIALS', 401, 'Could not establish a session');
     }
 
-    await ensureUserRecord(user.uid, {
-      email: body.profile?.email ?? user.email,
-      displayName: body.profile?.displayName ?? user.displayName,
-      photoURL: body.profile?.photoURL ?? user.photoURL,
-    });
-
     return apiSuccess({ user });
   } catch (error) {
     log.warn('Session creation failed:', error);
+    await clearSessionCookie().catch(() => undefined);
     return apiError('INVALID_CREDENTIALS', 401, 'Invalid or expired ID token');
   }
 }
