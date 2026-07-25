@@ -74,7 +74,12 @@ async function exchangeIdToken(firebaseUser: User): Promise<SessionUser | null> 
     } catch {
       /* ignore */
     }
-    throw new Error(detail?.error ?? 'Could not establish a session');
+    const message =
+      (typeof detail?.error === 'string' && detail.error) ||
+      (response.status >= 500
+        ? 'Error del servidor al crear la sesión. Intenta de nuevo en unos minutos.'
+        : 'Could not establish a session');
+    throw new Error(message);
   }
 
   const data = (await response.json()) as { user?: SessionUser };

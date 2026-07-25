@@ -171,6 +171,9 @@
     "vue-to-react": "^1.0.0"
   },
   "pnpm": {
+    "overrides": {
+      "jwks-rsa>jose": "5.10.0"
+    },
     "ignoredBuiltDependencies": [
       "sharp",
       "unrs-resolver"

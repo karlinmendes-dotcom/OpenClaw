@@ -10,7 +10,14 @@ const nextConfig: NextConfig = {
   // (the "Edit with AI" Pro-mode path), which broke the #619 keep-alive e2e.
   // Mark them server-external so Next loads them natively and the dynamic
   // import resolves as a real Node call.
-  serverExternalPackages: ['@earendil-works/pi-ai', '@earendil-works/pi-agent-core'],
+  // firebase-admin must stay external: bundling it pulls jwks-rsa → jose into a
+  // CJS chunk, and jose@6 is ESM-only (ERR_REQUIRE_ESM on Vercel). Keep it
+  // native + pin jose@5 via pnpm.overrides for the jwks-rsa require().
+  serverExternalPackages: [
+    '@earendil-works/pi-ai',
+    '@earendil-works/pi-agent-core',
+    'firebase-admin',
+  ],
   experimental: {
     proxyClientMaxBodySize: '200mb',
   },
