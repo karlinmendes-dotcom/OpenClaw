@@ -19,6 +19,7 @@ import type { StageListItem } from '@/lib/utils/stage-storage';
 import { listStages, loadStageData } from '@/lib/utils/stage-storage';
 import type { Scene, Stage } from '@/lib/types/stage';
 import { useExportClassroom } from '@/lib/export/use-export-classroom';
+import { prepareClassroomPublishPayload } from '@/lib/export/prepare-classroom-publish';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
@@ -254,13 +255,26 @@ export default function AdminPage() {
             setBusy(true);
             setError(null);
             try {
-              await api('/api/admin/paths/publish', {
-                method: 'POST',
-                body: JSON.stringify(payload),
-              });
+              const result = await api<{ packagePath?: string; assetCount?: number }>(
+                '/api/admin/paths/publish',
+                {
+                  method: 'POST',
+                  body: JSON.stringify(payload),
+                },
+              );
               await refresh();
+              const assetsNote =
+                typeof result.assetCount === 'number' && result.assetCount > 0
+                  ? ` · ${result.assetCount} archivos de media`
+                  : '';
+              toast.success(
+                result.packagePath
+                  ? `Ruta publicada en Firebase Storage${assetsNote}`
+                  : 'Ruta publicada (Storage no disponible; solo disco local)',
+              );
             } catch (e) {
               setError(e instanceof Error ? e.message : String(e));
+              toast.error(e instanceof Error ? e.message : 'Error al publicar');
               throw e;
             } finally {
               setBusy(false);
@@ -695,6 +709,7 @@ function PathsPanel({
     title?: string;
     summary?: string;
     status?: 'draft' | 'published' | 'archived';
+    assets?: Array<{ path: string; contentType: string; base64: string }>;
   }) => Promise<void>;
   onSave: (payload: Partial<LearningPathRecord>) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
@@ -727,12 +742,14 @@ function PathsPanel({
     if (!data?.stage || !data.scenes?.length) {
       throw new Error('No se pudo cargar el aula local');
     }
+    const prepared = await prepareClassroomPublishPayload(item.id, data.stage, data.scenes);
     await onPublish({
-      stage: data.stage,
-      scenes: data.scenes,
+      stage: prepared.stage,
+      scenes: prepared.scenes,
       title: item.name,
       summary: item.description,
       status: 'published',
+      assets: prepared.assets,
     });
   };
 
@@ -753,8 +770,8 @@ function PathsPanel({
         <div>
           <h2 className="text-sm font-medium">Aulas creadas (este dispositivo)</h2>
           <p className="text-xs text-muted-foreground mt-1">
-            Genera o importa una ruta, publícala aquí y asígnala a clientes. La exportación ZIP solo
-            está disponible en este panel de administración.
+            Genera o importa una ruta, publícala aquí (se sube a Firebase Storage) y asígnala a
+            clientes. La exportación ZIP solo está disponible en este panel de administración.
           </p>
         </div>
         {loadingLocal ? (
@@ -823,7 +840,8 @@ function PathsPanel({
         <div>
           <h2 className="text-sm font-medium">Rutas publicadas (asignables)</h2>
           <p className="text-xs text-muted-foreground mt-1">
-            Estas son las que aparecen en Asignaciones y en el catálogo de learners.
+            Estas son las que aparecen en Asignaciones y en el catálogo de learners. Si dice
+            &quot;falta sincronizar&quot;, republica desde el aula local de este dispositivo.
           </p>
         </div>
         <ul className="divide-y divide-border rounded-xl border border-border">
@@ -839,9 +857,36 @@ function PathsPanel({
                       : 'Sin aula vinculada (solo brief)'}
                     {' · '}
                     {p.status}
+                    {p.packagePath
+                      ? ' · en Storage'
+                      : p.classroomId
+                        ? ' · falta sincronizar a Storage'
+                        : ''}
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
+                  {p.classroomId && !p.packagePath && publishedClassroomIds.has(p.classroomId) && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy}
+                      title="Vuelve a subir el paquete desde este dispositivo a Firebase Storage"
+                      onClick={() => {
+                        const local = localStages.find((s) => s.id === p.classroomId);
+                        if (!local) {
+                          toast.error(
+                            'Esta ruta no está en IndexedDB de este dispositivo. Ábrela o impórtala y republica.',
+                          );
+                          return;
+                        }
+                        void publishLocal(local).catch(() => {
+                          /* parent toasts */
+                        });
+                      }}
+                    >
+                      Sincronizar
+                    </Button>
+                  )}
                   {p.classroomId && (
                     <Button
                       size="icon"

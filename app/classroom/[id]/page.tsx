@@ -21,6 +21,7 @@ import {
   runClassroomLoad,
   saveGeneratedAgentsForCurrentLoad,
 } from '@/lib/classroom/load-classroom';
+import { isFirebaseConfigured } from '@/lib/firebase/client';
 import { MpeLayerRail } from '@/components/mpe/mpe-layer-rail';
 import { useMpeSimulator } from '@/lib/mpe/runtime/simulator';
 import { evaluateMpeLayerProgress } from '@/lib/mpe/agents/evaluator';
@@ -79,6 +80,7 @@ export default function ClassroomDetailPage() {
         setError,
         setLoading,
         log,
+        preferNetwork: isFirebaseConfigured(),
       });
     },
     [classroomId, loadFromStorage],

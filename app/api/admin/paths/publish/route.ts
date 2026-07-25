@@ -9,16 +9,27 @@ import {
   persistClassroom,
   readClassroom,
 } from '@/lib/server/classroom-storage';
+import {
+  isClassroomPackageStorageAvailable,
+  uploadClassroomAsset,
+} from '@/lib/firebase/classroom-package';
 import type { Scene, Stage } from '@/lib/types/stage';
 import { createLogger } from '@/lib/logger';
 
 const log = createLogger('ApiPublishPath');
 export const runtime = 'nodejs';
 
+interface PublishAsset {
+  path?: string;
+  contentType?: string;
+  base64?: string;
+}
+
 /**
  * Publishes an existing classroom as an assignable learning path.
  * Accepts either a full stage+scenes payload (from the admin's IndexedDB)
- * or a classroomId already on the server.
+ * or a classroomId already on the server. Always syncs the package to
+ * Firebase Storage when Admin is configured.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -34,6 +45,7 @@ export async function POST(request: NextRequest) {
       summary?: string;
       status?: 'draft' | 'published' | 'archived';
       priority?: number;
+      assets?: PublishAsset[];
     };
 
     let classroomId = body.classroomId?.trim();
@@ -45,18 +57,13 @@ export async function POST(request: NextRequest) {
       if (!classroomId || !isValidClassroomId(classroomId)) {
         return apiError('INVALID_REQUEST', 400, 'Invalid classroom id');
       }
-      const baseUrl = buildRequestOrigin(request);
-      await persistClassroom(
-        { id: classroomId, stage: { ...stage, id: classroomId }, scenes },
-        baseUrl,
-      );
     } else if (classroomId) {
       if (!isValidClassroomId(classroomId)) {
         return apiError('INVALID_REQUEST', 400, 'Invalid classroom id');
       }
       const existing = await readClassroom(classroomId);
       if (!existing) {
-        return apiError('NOT_FOUND', 404, 'Classroom not found on server');
+        return apiError('NOT_FOUND', 404, 'Classroom not found on server or Storage');
       }
       stage = existing.stage;
       scenes = existing.scenes;
@@ -67,6 +74,22 @@ export async function POST(request: NextRequest) {
         'Provide stage+scenes or an existing classroomId',
       );
     }
+
+    const clientId = user.role === 'platform_admin' ? null : user.clientId;
+    const baseUrl = buildRequestOrigin(request);
+
+    // Upload IndexedDB media/audio before persisting JSON so URLs resolve.
+    const assetCount = await uploadPublishAssets(classroomId!, body.assets, clientId);
+
+    const persisted = await persistClassroom(
+      {
+        id: classroomId!,
+        stage: { ...(stage as Stage), id: classroomId! },
+        scenes: scenes as Scene[],
+      },
+      baseUrl,
+      { clientId },
+    );
 
     const title = (body.title || stage?.name || 'Ruta sin título').trim();
     const summary = (body.summary || stage?.description || '').trim();
@@ -85,11 +108,15 @@ export async function POST(request: NextRequest) {
       tags: stage?.mpeMode ? ['mpe'] : [],
       priority: typeof body.priority === 'number' ? body.priority : 50,
       status: body.status ?? 'published',
-      clientId: user.role === 'platform_admin' ? null : user.clientId,
+      clientId,
       classroomId,
+      packagePath: persisted.packagePath,
     });
 
-    return apiSuccess({ path, classroomId }, 201);
+    return apiSuccess(
+      { path, classroomId, packagePath: persisted.packagePath, assetCount },
+      201,
+    );
   } catch (error) {
     try {
       return handleApiAuthError(error);
@@ -98,4 +125,33 @@ export async function POST(request: NextRequest) {
       return apiError('INTERNAL_ERROR', 500, 'Failed to publish classroom as path');
     }
   }
+}
+
+async function uploadPublishAssets(
+  classroomId: string,
+  assets: PublishAsset[] | undefined,
+  clientId: string | null,
+): Promise<number> {
+  if (!assets?.length) return 0;
+  if (!isClassroomPackageStorageAvailable()) {
+    log.warn('Publish assets provided but Storage is unavailable; skipping asset upload');
+    return 0;
+  }
+
+  let uploaded = 0;
+  for (const asset of assets) {
+    const relativePath = asset.path?.replace(/^\/+/, '');
+    if (!relativePath || relativePath.includes('..')) continue;
+    if (!relativePath.startsWith('media/') && !relativePath.startsWith('audio/')) continue;
+    if (!asset.base64) continue;
+
+    try {
+      const buffer = Buffer.from(asset.base64, 'base64');
+      await uploadClassroomAsset(classroomId, relativePath, buffer, clientId);
+      uploaded += 1;
+    } catch (error) {
+      log.warn(`Failed to upload publish asset ${relativePath}:`, error);
+    }
+  }
+  return uploaded;
 }

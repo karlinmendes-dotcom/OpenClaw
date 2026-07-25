@@ -60,6 +60,11 @@ export interface RunClassroomLoadArgs<TMediaTasks = unknown, TGeneratedAgentReco
   setError: (message: string) => void;
   setLoading: (loading: boolean) => void;
   log: Logger;
+  /**
+   * When true (Firebase multi-tenant mode), prefer the authenticated API /
+   * Storage package and use IndexedDB only as a cache fallback.
+   */
+  preferNetwork?: boolean;
 }
 
 export async function runClassroomLoad<TMediaTasks = unknown, TGeneratedAgentRecord = unknown>({
@@ -82,35 +87,52 @@ export async function runClassroomLoad<TMediaTasks = unknown, TGeneratedAgentRec
   setError,
   setLoading,
   log,
+  preferNetwork = false,
 }: RunClassroomLoadArgs<TMediaTasks, TGeneratedAgentRecord>): Promise<void> {
   try {
-    await loadFromStorage(classroomId, loadToken);
-    if (!isCurrent()) return;
-
-    if (!getCurrentStage()) {
-      log.info('No IndexedDB data, trying server-side storage for:', classroomId);
+    const hydrateFromNetwork = async (): Promise<boolean> => {
+      log.info('Loading classroom from server/Storage:', classroomId);
       const classroom = await fetchClassroom(classroomId);
+      if (!isCurrent()) return false;
+      if (!classroom) return false;
+
+      const { stage, scenes } = classroom;
+      const applied = await applyFallbackScenes({ loadToken, stage, scenes });
+      if (!isCurrent()) return false;
+      if (!applied) {
+        log.info('Stage changed during server-side hydration, skipping load:', {
+          requestedStageId: stage.id,
+          latestStageId: getCurrentStage()?.id,
+        });
+        return false;
+      }
+      log.info('Loaded from server/Storage:', classroomId);
+
+      if (stage.generatedAgentConfigs?.length) {
+        if (!isCurrent()) return false;
+        await saveGeneratedAgents(stage.id, stage.generatedAgentConfigs);
+        if (!isCurrent()) return false;
+        log.info('Hydrated server-generated agents for stage:', stage.id);
+      }
+      return true;
+    };
+
+    let loadedFromNetwork = false;
+    if (preferNetwork) {
+      loadedFromNetwork = await hydrateFromNetwork();
+      if (!isCurrent()) return;
+      if (!loadedFromNetwork) {
+        log.info('Network miss, trying IndexedDB cache for:', classroomId);
+        await loadFromStorage(classroomId, loadToken);
+        if (!isCurrent()) return;
+      }
+    } else {
+      await loadFromStorage(classroomId, loadToken);
       if (!isCurrent()) return;
 
-      if (classroom) {
-        const { stage, scenes } = classroom;
-        const applied = await applyFallbackScenes({ loadToken, stage, scenes });
+      if (!getCurrentStage()) {
+        loadedFromNetwork = await hydrateFromNetwork();
         if (!isCurrent()) return;
-        if (!applied) {
-          log.info('Stage changed during server-side fallback hydration, skipping load:', {
-            requestedStageId: stage.id,
-            latestStageId: getCurrentStage()?.id,
-          });
-          return;
-        }
-        log.info('Loaded from server-side storage:', classroomId);
-
-        if (stage.generatedAgentConfigs?.length) {
-          if (!isCurrent()) return;
-          await saveGeneratedAgents(stage.id, stage.generatedAgentConfigs);
-          if (!isCurrent()) return;
-          log.info('Hydrated server-generated agents for stage:', stage.id);
-        }
       }
     }
 

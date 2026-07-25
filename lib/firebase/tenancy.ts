@@ -365,6 +365,50 @@ export async function deleteAssignment(user: SessionUser, assignmentId: string):
   await ref.delete();
 }
 
+/** Lookup by conventional path id `classroom-{id}` or scan by classroomId field. */
+export async function getLearningPathByClassroomId(
+  classroomId: string,
+): Promise<LearningPathRecord | null> {
+  const db = requireAdminDb();
+  const direct = await db.collection(COLLECTIONS.learningPaths).doc(`classroom-${classroomId}`).get();
+  if (direct.exists) return direct.data() as LearningPathRecord;
+
+  const snap = await db
+    .collection(COLLECTIONS.learningPaths)
+    .where('classroomId', '==', classroomId)
+    .limit(1)
+    .get();
+  if (snap.empty) return null;
+  return snap.docs[0].data() as LearningPathRecord;
+}
+
+/**
+ * Whether the user may load a classroom package (JSON + media proxy).
+ * Platform admins: always. Client staff: shared published or own-tenant paths.
+ * Learners: only assigned published paths.
+ */
+export async function canAccessClassroom(
+  user: SessionUser,
+  classroomId: string,
+): Promise<boolean> {
+  if (isPlatformAdmin(user)) return true;
+
+  const path = await getLearningPathByClassroomId(classroomId);
+  if (!path) {
+    // Legacy/local classroom with no learning-path record: allow staff only.
+    return user.role === 'client_admin' || user.role === 'manager';
+  }
+
+  if (user.role === 'client_admin' || user.role === 'manager') {
+    if (path.clientId == null) return path.status === 'published';
+    return path.clientId === user.clientId;
+  }
+
+  if (path.status !== 'published') return false;
+  const visible = await listVisiblePathsForUser(user);
+  return visible.some((p) => p.classroomId === classroomId || p.id === path.id);
+}
+
 /**
  * Paths visible to the current learner: union of client / group / user assignments.
  * Platform admins see every published path.

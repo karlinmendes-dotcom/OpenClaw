@@ -9,6 +9,10 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { createLogger } from '@/lib/logger';
 import { CLASSROOMS_DIR } from '@/lib/server/classroom-storage';
+import {
+  isClassroomPackageStorageAvailable,
+  uploadClassroomAsset,
+} from '@/lib/firebase/classroom-package';
 import { generateImage } from '@/lib/media/image-providers';
 import { generateVideo, normalizeVideoOptions } from '@/lib/media/video-providers';
 import { generateTTS } from '@/lib/audio/tts-providers';
@@ -61,6 +65,23 @@ async function downloadToBuffer(url: string): Promise<Buffer> {
 
 function mediaServingUrl(baseUrl: string, classroomId: string, subPath: string): string {
   return `${baseUrl}/api/classroom-media/${classroomId}/${subPath}`;
+}
+
+async function writeClassroomAsset(
+  classroomId: string,
+  relativePath: string,
+  buffer: Buffer,
+): Promise<void> {
+  const absolute = path.join(CLASSROOMS_DIR, classroomId, relativePath);
+  await ensureDir(path.dirname(absolute));
+  await fs.writeFile(absolute, buffer);
+  if (isClassroomPackageStorageAvailable()) {
+    try {
+      await uploadClassroomAsset(classroomId, relativePath, buffer);
+    } catch (error) {
+      log.warn(`Storage upload failed for ${classroomId}/${relativePath}:`, error);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -122,7 +143,7 @@ export async function generateMediaForClassroom(
         }
 
         const filename = `${req.elementId}.${ext}`;
-        await fs.writeFile(path.join(mediaDir, filename), buf);
+        await writeClassroomAsset(classroomId, `media/${filename}`, buf);
         mediaMap[req.elementId] = mediaServingUrl(baseUrl, classroomId, `media/${filename}`);
         log.info(`Generated image: ${filename}`);
       } catch (err) {
@@ -155,7 +176,7 @@ export async function generateMediaForClassroom(
 
         const buf = await downloadToBuffer(result.url);
         const filename = `${req.elementId}.mp4`;
-        await fs.writeFile(path.join(mediaDir, filename), buf);
+        await writeClassroomAsset(classroomId, `media/${filename}`, buf);
         mediaMap[req.elementId] = mediaServingUrl(baseUrl, classroomId, `media/${filename}`);
         log.info(`Generated video: ${filename}`);
       } catch (err) {
@@ -276,7 +297,7 @@ export async function generateTTSForClassroom(
         );
 
         const filename = `${audioId}.${result.format || format}`;
-        await fs.writeFile(path.join(audioDir, filename), result.audio);
+        await writeClassroomAsset(classroomId, `audio/${filename}`, Buffer.from(result.audio));
 
         speechAction.audioId = audioId;
         speechAction.audioUrl = mediaServingUrl(baseUrl, classroomId, `audio/${filename}`);
