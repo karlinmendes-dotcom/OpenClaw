@@ -291,9 +291,13 @@ export default function AdminPage() {
                 },
               );
               await refresh();
+              const assetCount =
+                typeof payload.preUploadedAssetCount === 'number'
+                  ? payload.preUploadedAssetCount
+                  : result.assetCount;
               const assetsNote =
-                typeof result.assetCount === 'number' && result.assetCount > 0
-                  ? ` · ${result.assetCount} archivos de media`
+                typeof assetCount === 'number' && assetCount > 0
+                  ? ` · ${assetCount} archivos de media`
                   : '';
               toast.success(
                 result.packagePath
@@ -836,6 +840,7 @@ function PathsPanel({
     summary?: string;
     status?: 'draft' | 'published' | 'archived';
     assets?: Array<{ path: string; contentType: string; base64: string }>;
+    preUploadedAssetCount?: number;
   }) => Promise<void>;
   onSave: (payload: Partial<LearningPathRecord>) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
@@ -869,13 +874,34 @@ function PathsPanel({
       throw new Error('No se pudo cargar el aula local');
     }
     const prepared = await prepareClassroomPublishPayload(item.id, data.stage, data.scenes);
+    // Upload media/audio in chunks first — a single POST with all base64 assets
+    // exceeds Vercel’s ~4.5MB body limit (HTTP 413).
+    if (prepared.assets.length) {
+      const { uploadClassroomAssetsInChunks } = await import(
+        '@/lib/classroom/upload-classroom-assets'
+      );
+      const { uploaded, errors } = await uploadClassroomAssetsInChunks(item.id, prepared.assets);
+      if (errors.length && uploaded === 0) {
+        throw new Error(errors[0] || 'No se pudieron subir los archivos de media');
+      }
+      await onPublish({
+        stage: prepared.stage,
+        scenes: prepared.scenes,
+        title: item.name,
+        summary: item.description,
+        status: 'published',
+        assets: [],
+        preUploadedAssetCount: uploaded,
+      });
+      return;
+    }
     await onPublish({
       stage: prepared.stage,
       scenes: prepared.scenes,
       title: item.name,
       summary: item.description,
       status: 'published',
-      assets: prepared.assets,
+      assets: [],
     });
   };
 
