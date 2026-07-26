@@ -11,8 +11,18 @@ import { createLogger } from '@/lib/logger';
 
 const log = createLogger('ClassroomStorage');
 
-export const CLASSROOMS_DIR = path.join(process.cwd(), 'data', 'classrooms');
-export const CLASSROOM_JOBS_DIR = path.join(process.cwd(), 'data', 'classroom-jobs');
+/** Vercel/Lambda only allow writes under /tmp; local/dev keeps data/ in the repo. */
+const DATA_ROOT =
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+    ? path.join('/tmp', 'ariadna-data')
+    : path.join(process.cwd(), 'data');
+
+export const CLASSROOMS_DIR = path.join(DATA_ROOT, 'classrooms');
+export const CLASSROOM_JOBS_DIR = path.join(DATA_ROOT, 'classroom-jobs');
+
+function isServerlessRuntime(): boolean {
+  return Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+}
 
 async function ensureDir(dir: string) {
   await fs.mkdir(dir, { recursive: true });
@@ -114,22 +124,35 @@ export async function persistClassroom(
     createdAt: new Date().toISOString(),
   };
 
-  await ensureClassroomsDir();
-  const filePath = path.join(CLASSROOMS_DIR, `${data.id}.json`);
-  await writeJsonFileAtomic(filePath, classroomData);
-
+  const useStorage = !options.skipStorage && isClassroomPackageStorageAvailable();
   let packagePath: string | undefined;
-  if (!options.skipStorage && isClassroomPackageStorageAvailable()) {
+
+  // Prefer Storage first on serverless — /var/task is read-only and a disk-first
+  // write used to 500 publish before the package ever reached Firebase.
+  if (useStorage) {
     try {
       packagePath = await uploadClassroomPackage(classroomData, {
         clientId: options.clientId ?? null,
-        localAssetsDir: localClassroomAssetsDir(data.id),
+        // Assets are uploaded via /api/admin/classroom-assets; local tree is
+        // only useful in long-lived local/dev processes.
+        localAssetsDir: isServerlessRuntime() ? undefined : localClassroomAssetsDir(data.id),
       });
       classroomData.packagePath = packagePath;
-      // Keep packagePath on the local mirror for debugging.
-      await writeJsonFileAtomic(filePath, classroomData);
     } catch (error) {
       log.error(`Failed to upload classroom ${data.id} to Firebase Storage:`, error);
+      throw error;
+    }
+  }
+
+  // Best-effort local mirror (dev, or /tmp on Vercel). Never fail if Storage succeeded.
+  try {
+    await ensureClassroomsDir();
+    const filePath = path.join(CLASSROOMS_DIR, `${data.id}.json`);
+    await writeJsonFileAtomic(filePath, classroomData);
+  } catch (error) {
+    if (useStorage) {
+      log.warn(`Local classroom mirror skipped for ${data.id}:`, error);
+    } else {
       throw error;
     }
   }
