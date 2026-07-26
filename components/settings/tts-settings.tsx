@@ -230,6 +230,19 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
 
   return (
     <div className={cn('space-y-6', isVoxCPM ? 'max-w-5xl' : 'max-w-3xl')}>
+      {/* Master TTS toggle — easy to miss in the toolbar; surface it here too. */}
+      <div className="flex items-center justify-between rounded-lg border border-border/60 bg-background px-3 py-2.5">
+        <div className="min-w-0 pr-3">
+          <p className="text-sm font-medium">{t('toolbar.ttsTitle') || 'Text-to-Speech'}</p>
+          <p className="text-[11px] text-muted-foreground">
+            {ttsEnabled
+              ? 'TTS is on — course generation will pre-generate and store audio.'
+              : 'TTS is off — provider keys alone do not generate audio until this is enabled.'}
+          </p>
+        </div>
+        <Switch checked={ttsEnabled} onCheckedChange={setTTSEnabled} />
+      </div>
+
       {/* Browser-native TTS can't produce managed audio files, so the Pro-mode
           timeline's per-line audio (preview / regenerate / bulk voiceover) is
           unavailable on it — surface that when this provider is selected. */}

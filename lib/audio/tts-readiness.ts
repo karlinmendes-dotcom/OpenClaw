@@ -14,28 +14,67 @@ import { createLogger } from '@/lib/logger';
 const log = createLogger('TtsReadiness');
 
 export type TtsGenerationPlan =
-  | { ready: true; providerId: TTSProviderId; switchedFromBrowserNative: boolean }
+  | {
+      ready: true;
+      providerId: TTSProviderId;
+      switchedFromBrowserNative: boolean;
+      /** Master toggle was off but a managed provider is ready — turn it on. */
+      needsMasterEnable: boolean;
+    }
   | { ready: false; reason: string };
+
+function firstManagedReadyProvider(
+  preferred: TTSProviderId,
+  configs: ReturnType<typeof useSettingsStore.getState>['ttsProvidersConfig'],
+): TTSProviderId | null {
+  if (
+    preferred !== BROWSER_NATIVE_TTS_PROVIDER_ID &&
+    isTTSProviderEnabled(preferred, configs[preferred])
+  ) {
+    return preferred;
+  }
+  return (
+    listEnabledTTSProviderIds(configs).find((id) => id !== BROWSER_NATIVE_TTS_PROVIDER_ID) || null
+  );
+}
 
 /**
  * Resolve which TTS provider should pre-generate/store audio.
  * Browser-native cannot store blobs — if the user left it selected but has a
  * managed provider configured, prefer the managed one for generation.
+ *
+ * Also: Settings → TTS can look "configured" (API key on ElevenLabs) while the
+ * toolbar master toggle (`ttsEnabled`) is still off. In that case we treat the
+ * managed provider as ready and auto-enable the master toggle on apply.
  */
 export function resolveTtsGenerationPlan(): TtsGenerationPlan {
   const settings = useSettingsStore.getState();
+  const configs = settings.ttsProvidersConfig;
+
+  const managed = firstManagedReadyProvider(settings.ttsProviderId, configs);
   if (!settings.ttsEnabled) {
-    return { ready: false, reason: 'TTS master toggle is off (Settings → TTS)' };
+    if (managed) {
+      log.warn(
+        `TTS master toggle is off, but managed provider "${managed}" is configured — enabling it for generation.`,
+      );
+      return {
+        ready: true,
+        providerId: managed,
+        switchedFromBrowserNative: settings.ttsProviderId === BROWSER_NATIVE_TTS_PROVIDER_ID,
+        needsMasterEnable: true,
+      };
+    }
+    return {
+      ready: false,
+      reason:
+        'TTS master toggle is off and no managed TTS provider (ElevenLabs/OpenAI/…) is configured. Turn on TTS in the toolbar or Settings → TTS.',
+    };
   }
 
-  const configs = settings.ttsProvidersConfig;
   let providerId = settings.ttsProviderId;
   let switchedFromBrowserNative = false;
 
   if (providerId === BROWSER_NATIVE_TTS_PROVIDER_ID) {
-    const managed = listEnabledTTSProviderIds(configs).find(
-      (id) => id !== BROWSER_NATIVE_TTS_PROVIDER_ID,
-    );
     if (managed) {
       providerId = managed;
       switchedFromBrowserNative = true;
@@ -66,14 +105,25 @@ export function resolveTtsGenerationPlan(): TtsGenerationPlan {
     };
   }
 
-  return { ready: true, providerId, switchedFromBrowserNative };
+  return {
+    ready: true,
+    providerId,
+    switchedFromBrowserNative,
+    needsMasterEnable: false,
+  };
 }
 
-/** Apply a generation plan: switch global provider away from browser-native when needed. */
+/** Apply a generation plan: enable master toggle and/or switch provider as needed. */
 export function applyTtsGenerationPlan(plan: Extract<TtsGenerationPlan, { ready: true }>): void {
-  if (!plan.switchedFromBrowserNative) return;
   const settings = useSettingsStore.getState();
-  if (settings.ttsProviderId === plan.providerId) return;
-  settings.setTTSProvider(plan.providerId);
-  log.info(`Switched ttsProviderId to "${plan.providerId}" so audio can be pre-generated and stored`);
+  if (plan.needsMasterEnable && !settings.ttsEnabled) {
+    settings.setTTSEnabled(true);
+    log.info('Enabled TTS master toggle because a managed provider is configured');
+  }
+  if (plan.switchedFromBrowserNative && settings.ttsProviderId !== plan.providerId) {
+    settings.setTTSProvider(plan.providerId);
+    log.info(
+      `Switched ttsProviderId to "${plan.providerId}" so audio can be pre-generated and stored`,
+    );
+  }
 }

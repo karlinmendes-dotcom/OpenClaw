@@ -1073,9 +1073,16 @@ export const useSettingsStore = create<SettingsState>()(
             const defaultVoice = isCustomTTSProvider(providerId)
               ? state.ttsProvidersConfig[providerId]?.customVoices?.[0]?.id || 'default'
               : DEFAULT_TTS_VOICES[providerId as BuiltInTTSProviderId] || 'default';
+            // Selecting a managed TTS provider implies the user wants audio —
+            // turn on the master toggle so generation actually stores clips.
+            const enableMaster =
+              providerId !== 'browser-native-tts' && !state.ttsEnabled
+                ? { ttsEnabled: true as const }
+                : {};
             return {
               ttsProviderId: providerId,
               ...(shouldUpdateVoice && { ttsVoice: defaultVoice }),
+              ...enableMaster,
             };
           }),
 
@@ -1122,7 +1129,28 @@ export const useSettingsStore = create<SettingsState>()(
                 ttsVoice: 'default',
               };
             }
-            return { ttsProvidersConfig };
+            // Pasting an API key / enabling a managed provider should turn TTS on.
+            const addedKey =
+              typeof config.apiKey === 'string' && config.apiKey.trim().length > 0;
+            const enabledProvider = config.enabled === true;
+            const shouldEnableMaster =
+              providerId !== 'browser-native-tts' &&
+              !state.ttsEnabled &&
+              (addedKey || enabledProvider || state.ttsProviderId === providerId);
+            return {
+              ttsProvidersConfig,
+              ...(shouldEnableMaster ? { ttsEnabled: true } : {}),
+              // If configuring a managed provider while another is selected, select it.
+              ...(addedKey && state.ttsProviderId !== providerId
+                ? {
+                    ttsProviderId: providerId as typeof state.ttsProviderId,
+                    ttsVoice:
+                      DEFAULT_TTS_VOICES[providerId as BuiltInTTSProviderId] ||
+                      state.ttsVoice ||
+                      'default',
+                  }
+                : {}),
+            };
           }),
 
         setASRProviderConfig: (providerId, config) =>
