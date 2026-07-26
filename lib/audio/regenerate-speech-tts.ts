@@ -7,8 +7,16 @@
  * so the request/store contract and key scheme stay single-sourced.
  */
 import { db } from '@/lib/utils/database';
-import { useSettingsStore } from '@/lib/store/settings';
 import { generateAndStoreTTS } from '@/lib/hooks/use-scene-generator';
+import type { Scene } from '@/lib/types/stage';
+import type { SpeechAction } from '@/lib/types/action';
+import {
+  applyTtsGenerationPlan,
+  resolveTtsGenerationPlan,
+} from '@/lib/audio/tts-readiness';
+import { createLogger } from '@/lib/logger';
+
+const log = createLogger('SpeechTTS');
 
 /** Canonical audio cache key — matches the generation pipeline. */
 export function speechAudioId(sceneOrder: number, actionId: string): string {
@@ -29,8 +37,7 @@ export function resolveSpeechAudioId(
 
 /** Managed (server) TTS is on — browser-native TTS has no cached file to manage. */
 export function isManagedTtsActive(): boolean {
-  const s = useSettingsStore.getState();
-  return s.ttsEnabled && s.ttsProviderId !== 'browser-native-tts';
+  return resolveTtsGenerationPlan().ready;
 }
 
 /** True if an audio blob is cached under this exact audioId. */
@@ -83,10 +90,94 @@ export async function regenerateSpeechAudio(
   language?: string,
   signal?: AbortSignal,
 ): Promise<string | null> {
-  if (!isManagedTtsActive()) return null;
+  const plan = resolveTtsGenerationPlan();
+  if (!plan.ready) return null;
+  applyTtsGenerationPlan(plan);
   const text = action.text?.trim();
   if (!text || !action.id) return null;
   const audioId = speechAudioId(sceneOrder, action.id);
   await generateAndStoreTTS(audioId, text, language, signal);
   return audioId;
+}
+
+/**
+ * Ensure every speech line in a scene has a stored TTS blob in IndexedDB.
+ * Mutates `scene.actions` audioId fields. Returns how many clips were generated.
+ */
+export async function ensureSceneSpeechAudio(
+  scene: Scene,
+  language?: string,
+  signal?: AbortSignal,
+): Promise<{ generated: number; skipped: number; failed: number; skipReason?: string }> {
+  const plan = resolveTtsGenerationPlan();
+  if (!plan.ready) {
+    log.warn(`Skipping TTS for scene "${scene.id}": ${plan.reason}`);
+    return { generated: 0, skipped: 0, failed: 0, skipReason: plan.reason };
+  }
+  applyTtsGenerationPlan(plan);
+
+  const speechActions = (scene.actions || []).filter(
+    (a): a is SpeechAction => a.type === 'speech' && !!a.text?.trim(),
+  );
+  if (speechActions.length === 0) {
+    return { generated: 0, skipped: 0, failed: 0 };
+  }
+
+  for (const action of speechActions) {
+    action.audioId = resolveSpeechAudioId(scene.order, action);
+  }
+  const ids = speechActions.map((a) => a.audioId!);
+  const existing = await audioExistsBulk(ids);
+
+  let generated = 0;
+  let skipped = 0;
+  let failed = 0;
+
+  for (const action of speechActions) {
+    const audioId = action.audioId!;
+    if (existing.has(audioId)) {
+      skipped += 1;
+      continue;
+    }
+    try {
+      await generateAndStoreTTS(audioId, action.text, language, signal);
+      generated += 1;
+    } catch (error) {
+      failed += 1;
+      log.warn(`TTS failed for ${audioId}:`, error);
+    }
+  }
+
+  if (generated > 0 || failed > 0) {
+    log.info(
+      `Scene "${scene.id}" TTS: generated=${generated}, cached=${skipped}, failed=${failed}, provider=${plan.providerId}`,
+    );
+  }
+
+  return { generated, skipped, failed };
+}
+
+/**
+ * Backfill missing TTS blobs for an entire classroom (in-memory scenes).
+ */
+export async function ensureClassroomSpeechAudio(
+  scenes: Scene[],
+  language?: string,
+  signal?: AbortSignal,
+): Promise<{ generated: number; failed: number; skipReason?: string }> {
+  const plan = resolveTtsGenerationPlan();
+  if (!plan.ready) {
+    log.warn(`Classroom TTS backfill skipped: ${plan.reason}`);
+    return { generated: 0, failed: 0, skipReason: plan.reason };
+  }
+
+  let generated = 0;
+  let failed = 0;
+  for (const scene of scenes) {
+    const result = await ensureSceneSpeechAudio(scene, language, signal);
+    generated += result.generated;
+    failed += result.failed;
+    if (result.skipReason) return { generated, failed, skipReason: result.skipReason };
+  }
+  return { generated, failed };
 }

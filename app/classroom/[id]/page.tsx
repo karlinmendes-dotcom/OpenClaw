@@ -46,6 +46,12 @@ export default function ClassroomDetailPage() {
   const { generateRemaining, retrySingleOutline, stop } = useSceneGenerator({
     onComplete: () => {
       log.info('[Classroom] All scenes generated');
+      const state = useStageStore.getState();
+      if (state.stage && state.scenes.length > 0) {
+        void import('@/lib/classroom/persist-classroom-client').then((m) =>
+          m.persistClassroomPackage(state.stage!, state.scenes),
+        );
+      }
     },
   });
 
@@ -175,6 +181,29 @@ export default function ClassroomDetailPage() {
       generateMediaForOutlines(materializedOutlines, stage.id).catch((err) => {
         log.warn('[Classroom] Media generation resume error:', err);
       });
+
+      // Backfill missing TTS blobs (common when generation ran with TTS off /
+      // browser-native selected, or audio never reached IndexedDB).
+      void import('@/lib/audio/regenerate-speech-tts')
+        .then(async (m) => {
+          const result = await m.ensureClassroomSpeechAudio(
+            useStageStore.getState().scenes,
+            stage.languageDirective,
+          );
+          if (result.generated > 0) {
+            log.info(`[Classroom] Backfilled ${result.generated} TTS clips`);
+            // Persist updated scenes + audio to Storage so reload stops 404-ing.
+            const latest = useStageStore.getState();
+            if (latest.stage) {
+              await import('@/lib/classroom/persist-classroom-client').then((p) =>
+                p.persistClassroomPackage(latest.stage!, latest.scenes),
+              );
+            }
+          } else if (result.skipReason) {
+            log.warn(`[Classroom] TTS backfill skipped: ${result.skipReason}`);
+          }
+        })
+        .catch((err) => log.warn('[Classroom] TTS backfill error:', err));
     }
   }, [loading, error, generateRemaining]);
 

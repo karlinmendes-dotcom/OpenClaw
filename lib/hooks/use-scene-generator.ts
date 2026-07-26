@@ -18,6 +18,10 @@ import type { SpeechAction } from '@/lib/types/action';
 import { splitLongSpeechActions } from '@/lib/audio/tts-utils';
 import { measureAudioDuration } from '@/lib/audio/audio-duration';
 import { isTTSProviderEnabled } from '@/lib/audio/provider-enablement';
+import {
+  applyTtsGenerationPlan,
+  resolveTtsGenerationPlan,
+} from '@/lib/audio/tts-readiness';
 import { resolveAgentVoiceOptions, pickNarratorAgent } from '@/lib/audio/agent-voice';
 import { useAgentRegistry } from '@/lib/orchestration/registry/store';
 import { generateMediaForOutlines } from '@/lib/media/media-orchestrator';
@@ -619,17 +623,15 @@ export function useSceneGenerator(options: UseSceneGeneratorOptions = {}) {
 
           if (actionsResult.success && actionsResult.scene) {
             const scene = actionsResult.scene;
-            const settings = useSettingsStore.getState();
 
             // TTS generation — failure means the whole scene fails
-            if (
-              settings.ttsEnabled &&
-              settings.ttsProviderId !== 'browser-native-tts' &&
-              isTTSProviderEnabled(
-                settings.ttsProviderId,
-                settings.ttsProvidersConfig?.[settings.ttsProviderId],
-              )
-            ) {
+            const ttsPlan = resolveTtsGenerationPlan();
+            if (!ttsPlan.ready) {
+              log.warn(
+                `Skipping TTS for "${outline.title}": ${ttsPlan.reason}. Speech will have no stored audio.`,
+              );
+            } else {
+              applyTtsGenerationPlan(ttsPlan);
               const ttsResult = await generateTTSForScene(
                 scene,
                 params.languageDirective || params.stageInfo.language,
@@ -802,15 +804,13 @@ export function useSceneGenerator(options: UseSceneGeneratorOptions = {}) {
         }
 
         // Step 3: TTS
-        const settings = useSettingsStore.getState();
-        if (
-          settings.ttsEnabled &&
-          settings.ttsProviderId !== 'browser-native-tts' &&
-          isTTSProviderEnabled(
-            settings.ttsProviderId,
-            settings.ttsProvidersConfig?.[settings.ttsProviderId],
-          )
-        ) {
+        const ttsPlan = resolveTtsGenerationPlan();
+        if (!ttsPlan.ready) {
+          log.warn(
+            `Skipping TTS for retry "${outline.title}": ${ttsPlan.reason}. Speech will have no stored audio.`,
+          );
+        } else {
+          applyTtsGenerationPlan(ttsPlan);
           const ttsResult = await generateTTSForScene(
             actionsResult.scene,
             params.languageDirective || params.stageInfo.language,

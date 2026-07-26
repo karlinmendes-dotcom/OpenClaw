@@ -7,6 +7,10 @@ import {
   persistClassroom,
   readClassroom,
 } from '@/lib/server/classroom-storage';
+import {
+  isClassroomPackageStorageAvailable,
+  uploadClassroomAsset,
+} from '@/lib/firebase/classroom-package';
 import type { Scene, Stage } from '@/lib/types/stage';
 import { isAdminConfigured } from '@/lib/firebase/admin';
 import { getSessionUser } from '@/lib/firebase/session';
@@ -16,6 +20,41 @@ import { createLogger } from '@/lib/logger';
 const log = createLogger('Classroom API');
 
 export const runtime = 'nodejs';
+
+interface ClassroomAsset {
+  path?: string;
+  contentType?: string;
+  base64?: string;
+}
+
+async function uploadClassroomAssets(
+  classroomId: string,
+  assets: ClassroomAsset[] | undefined,
+  clientId: string | null,
+): Promise<number> {
+  if (!assets?.length) return 0;
+  if (!isClassroomPackageStorageAvailable()) {
+    log.warn('Classroom assets provided but Storage is unavailable; skipping asset upload');
+    return 0;
+  }
+
+  let uploaded = 0;
+  for (const asset of assets) {
+    const relativePath = asset.path?.replace(/^\/+/, '');
+    if (!relativePath || relativePath.includes('..')) continue;
+    if (!relativePath.startsWith('media/') && !relativePath.startsWith('audio/')) continue;
+    if (!asset.base64) continue;
+
+    try {
+      const buffer = Buffer.from(asset.base64, 'base64');
+      await uploadClassroomAsset(classroomId, relativePath, buffer, clientId);
+      uploaded += 1;
+    } catch (error) {
+      log.warn(`Failed to upload classroom asset ${relativePath}:`, error);
+    }
+  }
+  return uploaded;
+}
 
 export async function POST(request: NextRequest) {
   let stageId: string | undefined;
@@ -35,8 +74,9 @@ export async function POST(request: NextRequest) {
       stage?: Stage;
       scenes?: Scene[];
       clientId?: string | null;
+      assets?: Array<{ path?: string; contentType?: string; base64?: string }>;
     };
-    const { stage, scenes, clientId } = body;
+    const { stage, scenes, clientId, assets } = body;
     stageId = stage?.id;
     sceneCount = scenes?.length;
 
@@ -62,6 +102,8 @@ export async function POST(request: NextRequest) {
           ? null
           : (user?.clientId ?? null);
 
+    const assetCount = await uploadClassroomAssets(id, assets, resolvedClientId);
+
     const persisted = await persistClassroom(
       { id, stage: { ...stage, id }, scenes },
       baseUrl,
@@ -73,6 +115,7 @@ export async function POST(request: NextRequest) {
         id: persisted.id,
         url: persisted.url,
         packagePath: persisted.packagePath ?? null,
+        assetCount,
       },
       201,
     );

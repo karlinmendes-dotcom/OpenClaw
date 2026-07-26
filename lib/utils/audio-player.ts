@@ -51,7 +51,8 @@ export class AudioPlayer {
   public async play(audioId: string, audioUrl?: string): Promise<boolean> {
     const requestToken = ++this.requestToken;
     try {
-      // 1. Try audioUrl first (server-generated TTS)
+      // 1. Try audioUrl first (server-generated TTS), then fall back to IndexedDB
+      //    if the remote URL 404s / fails to decode.
       if (audioUrl) {
         this.stopAudioElement();
         if (!this.isCurrentRequest(requestToken)) return false;
@@ -66,15 +67,17 @@ export class AudioPlayer {
         });
         try {
           await this.audio.play();
+          if (!this.isCurrentRequest(requestToken)) return false;
+          this.audio.playbackRate = this.playbackRate;
+          return true;
         } catch (playError) {
           if (isInterruptedPlayError(playError) || !this.isCurrentRequest(requestToken)) {
             return false;
           }
-          throw playError;
+          log.warn('audioUrl playback failed, falling back to IndexedDB:', audioUrl, playError);
+          this.stopAudioElement();
+          // Fall through to IndexedDB below.
         }
-        if (!this.isCurrentRequest(requestToken)) return false;
-        this.audio.playbackRate = this.playbackRate;
-        return true;
       }
 
       // 2. Fall back to IndexedDB (client-generated TTS)
