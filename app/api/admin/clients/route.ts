@@ -30,8 +30,37 @@ export async function POST(request: Request) {
     if (!isAdminConfigured()) {
       return apiError('NOT_CONFIGURED', 503, 'Firebase Admin is not configured');
     }
+    const body = (await request.json()) as {
+      name?: string;
+      slug?: string;
+      knowledgeSource?: {
+        type?: 'none' | 'http' | 'gcs';
+        endpoint?: string;
+        prefix?: string;
+        label?: string;
+      };
+      id?: string;
+    };
+
+    // Update existing client (knowledge source / name).
+    if (body.id) {
+      const user = await requireApiUser('client_admin');
+      const { updateClient } = await import('@/lib/firebase/tenancy');
+      const client = await updateClient(user, body.id, {
+        name: body.name,
+        knowledgeSource: body.knowledgeSource
+          ? {
+              type: body.knowledgeSource.type || 'none',
+              endpoint: body.knowledgeSource.endpoint,
+              prefix: body.knowledgeSource.prefix,
+              label: body.knowledgeSource.label,
+            }
+          : undefined,
+      });
+      return apiSuccess({ client });
+    }
+
     const user = await requireApiUser('platform_admin');
-    const body = (await request.json()) as { name?: string; slug?: string };
     if (!body.name?.trim()) {
       return apiError('MISSING_REQUIRED_FIELD', 400, 'name is required');
     }

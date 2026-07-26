@@ -97,14 +97,14 @@ export default function AdminPage() {
     () =>
       (
         [
-          { id: 'clients' as const, label: 'Clientes', show: platform },
+          { id: 'clients' as const, label: 'Clientes', show: platform || Boolean(user?.clientId) },
           { id: 'groups' as const, label: 'Grupos', show: true },
           { id: 'users' as const, label: 'Usuarios', show: true },
           { id: 'paths' as const, label: 'Rutas', show: true },
           { id: 'assignments' as const, label: 'Asignaciones', show: true },
         ] as const
       ).filter((t) => t.show),
-    [platform],
+    [platform, user?.clientId],
   );
 
   if (authLoading) {
@@ -118,9 +118,17 @@ export default function AdminPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-[family-name:var(--font-mv-display)] text-2xl tracking-tight">
-          Panel de administración
-        </h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="font-[family-name:var(--font-mv-display)] text-2xl tracking-tight">
+            Panel de administración
+          </h1>
+          <a
+            href="/dashboard/team"
+            className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          >
+            Dashboard de equipo
+          </a>
+        </div>
         <p className="text-sm text-muted-foreground mt-1">
           Clientes, grupos, rutas de aprendizaje y asignaciones. La configuración de modelos de IA
           también vive aquí (en Settings, solo visible para admins).
@@ -168,10 +176,15 @@ export default function AdminPage() {
         </div>
       )}
 
-      {tab === 'clients' && platform && (
+      {tab === 'clients' && (platform || clients.length > 0) && (
         <ClientsPanel
-          clients={clients}
+          clients={
+            platform
+              ? clients
+              : clients.filter((c) => c.id === selectedClientId || c.id === user?.clientId)
+          }
           busy={busy}
+          canCreate={platform}
           onCreate={async (name) => {
             setBusy(true);
             try {
@@ -180,6 +193,21 @@ export default function AdminPage() {
                 body: JSON.stringify({ name }),
               });
               await refresh();
+            } finally {
+              setBusy(false);
+            }
+          }}
+          onUpdate={async (payload) => {
+            setBusy(true);
+            try {
+              await api('/api/admin/clients', {
+                method: 'POST',
+                body: JSON.stringify(payload),
+              });
+              await refresh();
+              toast.success('Fuente de conocimiento actualizada');
+            } catch (e) {
+              toast.error(e instanceof Error ? e.message : 'Error al actualizar');
             } finally {
               setBusy(false);
             }
@@ -349,44 +377,142 @@ export default function AdminPage() {
 function ClientsPanel({
   clients,
   busy,
+  canCreate = true,
   onCreate,
+  onUpdate,
 }: {
   clients: ClientRecord[];
   busy: boolean;
+  canCreate?: boolean;
   onCreate: (name: string) => Promise<void>;
+  onUpdate: (payload: {
+    id: string;
+    knowledgeSource: NonNullable<ClientRecord['knowledgeSource']>;
+  }) => Promise<void>;
 }) {
   const [name, setName] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [ksType, setKsType] = useState<'none' | 'http' | 'gcs'>('none');
+  const [ksEndpoint, setKsEndpoint] = useState('');
+  const [ksPrefix, setKsPrefix] = useState('');
+  const [ksLabel, setKsLabel] = useState('');
+
   return (
     <section className="space-y-4">
-      <form
-        className="flex flex-wrap gap-2 items-end"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!name.trim()) return;
-          void onCreate(name.trim()).then(() => setName(''));
-        }}
-      >
-        <div className="space-y-1.5">
-          <Label htmlFor="client-name">Nuevo cliente</Label>
-          <Input
-            id="client-name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Acme Corp"
-          />
-        </div>
-        <Button type="submit" disabled={busy || !name.trim()}>
-          <Plus className="size-4" /> Crear
-        </Button>
-      </form>
+      {canCreate && (
+        <form
+          className="flex flex-wrap gap-2 items-end"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!name.trim()) return;
+            void onCreate(name.trim()).then(() => setName(''));
+          }}
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor="client-name">Nuevo cliente</Label>
+            <Input
+              id="client-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Acme Corp"
+            />
+          </div>
+          <Button type="submit" disabled={busy || !name.trim()}>
+            <Plus className="size-4" /> Crear
+          </Button>
+        </form>
+      )}
       <ul className="divide-y divide-border rounded-xl border border-border">
         {clients.map((c) => (
-          <li key={c.id} className="px-4 py-3 flex justify-between gap-4 text-sm">
-            <div>
-              <div className="font-medium">{c.name}</div>
-              <div className="text-xs text-muted-foreground font-mono">{c.slug}</div>
+          <li key={c.id} className="px-4 py-3 space-y-2 text-sm">
+            <div className="flex justify-between gap-4">
+              <div>
+                <div className="font-medium">{c.name}</div>
+                <div className="text-xs text-muted-foreground font-mono">{c.slug}</div>
+                <div className="text-xs text-muted-foreground mt-1">
+                  Knowledge:{' '}
+                  {c.knowledgeSource?.type && c.knowledgeSource.type !== 'none'
+                    ? `${c.knowledgeSource.type}${c.knowledgeSource.label ? ` · ${c.knowledgeSource.label}` : ''}`
+                    : 'none'}
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  setEditingId(c.id);
+                  setKsType(c.knowledgeSource?.type || 'none');
+                  setKsEndpoint(c.knowledgeSource?.endpoint || '');
+                  setKsPrefix(c.knowledgeSource?.prefix || '');
+                  setKsLabel(c.knowledgeSource?.label || '');
+                }}
+              >
+                Fuente de datos
+              </Button>
             </div>
-            <span className="text-xs text-muted-foreground">{c.status}</span>
+            {editingId === c.id && (
+              <div className="grid gap-2 md:grid-cols-2 rounded-lg border border-border p-3 bg-muted/20">
+                <div className="space-y-1">
+                  <Label>Tipo</Label>
+                  <select
+                    className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm"
+                    value={ksType}
+                    onChange={(e) => setKsType(e.target.value as 'none' | 'http' | 'gcs')}
+                  >
+                    <option value="none">none</option>
+                    <option value="http">http (JSON/text)</option>
+                    <option value="gcs">gcs (Storage prefix)</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label>Label</Label>
+                  <Input value={ksLabel} onChange={(e) => setKsLabel(e.target.value)} />
+                </div>
+                {ksType === 'http' && (
+                  <div className="space-y-1 md:col-span-2">
+                    <Label>Endpoint URL</Label>
+                    <Input
+                      value={ksEndpoint}
+                      onChange={(e) => setKsEndpoint(e.target.value)}
+                      placeholder="https://…"
+                    />
+                  </div>
+                )}
+                {ksType === 'gcs' && (
+                  <div className="space-y-1 md:col-span-2">
+                    <Label>Storage prefix</Label>
+                    <Input
+                      value={ksPrefix}
+                      onChange={(e) => setKsPrefix(e.target.value)}
+                      placeholder="clients/acme/knowledge/"
+                    />
+                  </div>
+                )}
+                <div className="md:col-span-2 flex gap-2 justify-end">
+                  <Button size="sm" variant="ghost" onClick={() => setEditingId(null)}>
+                    Cancelar
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                      void onUpdate({
+                        id: c.id,
+                        knowledgeSource: {
+                          type: ksType,
+                          endpoint: ksEndpoint || undefined,
+                          prefix: ksPrefix || undefined,
+                          label: ksLabel || undefined,
+                        },
+                      }).then(() => setEditingId(null))
+                    }
+                  >
+                    Guardar
+                  </Button>
+                </div>
+              </div>
+            )}
           </li>
         ))}
         {clients.length === 0 && (
@@ -849,7 +975,7 @@ function PathsPanel({
             const exporting = p.classroomId ? exportingId === p.classroomId : false;
             return (
               <li key={p.id} className="px-4 py-3 text-sm flex items-start justify-between gap-3">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1 space-y-2">
                   <div className="font-medium">{p.title}</div>
                   <div className="text-xs text-muted-foreground">
                     {p.classroomId
@@ -863,6 +989,54 @@ function PathsPanel({
                         ? ' · falta sincronizar a Storage'
                         : ''}
                   </div>
+                  <Label className="text-[10px] text-muted-foreground">Brief / requirementPrompt</Label>
+                  <textarea
+                    className="w-full min-h-[64px] rounded-md border border-border bg-background px-2 py-1.5 text-xs"
+                    defaultValue={p.requirementPrompt}
+                    disabled={busy}
+                    onBlur={(e) => {
+                      const next = e.target.value.trim();
+                      if (next && next !== p.requirementPrompt) {
+                        void onSave({ ...p, requirementPrompt: next });
+                      }
+                    }}
+                  />
+                  <Label className="text-[10px] text-muted-foreground">
+                    Evidence refs (coma-separados)
+                  </Label>
+                  <Input
+                    className="h-8 text-xs"
+                    defaultValue={(p.evidenceRefs || []).join(', ')}
+                    disabled={busy}
+                    onBlur={(e) => {
+                      const refs = e.target.value
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean);
+                      const prev = (p.evidenceRefs || []).join('|');
+                      if (refs.join('|') !== prev) {
+                        void onSave({ ...p, evidenceRefs: refs });
+                      }
+                    }}
+                  />
+                  <Label className="text-[10px] text-muted-foreground">
+                    Transfer criteria (coma-separados)
+                  </Label>
+                  <Input
+                    className="h-8 text-xs"
+                    defaultValue={(p.transferCriteria || []).join(', ')}
+                    disabled={busy}
+                    onBlur={(e) => {
+                      const criteria = e.target.value
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean);
+                      const prev = (p.transferCriteria || []).join('|');
+                      if (criteria.join('|') !== prev) {
+                        void onSave({ ...p, transferCriteria: criteria });
+                      }
+                    }}
+                  />
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   {p.classroomId && !p.packagePath && publishedClassroomIds.has(p.classroomId) && (

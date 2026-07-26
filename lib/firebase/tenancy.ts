@@ -54,11 +54,52 @@ export async function createClient(
     name: input.name.trim(),
     slug: (input.slug?.trim() || slugify(input.name)) || ref.id,
     status: 'active',
+    knowledgeSource: { type: 'none' },
     createdAt: now,
     updatedAt: now,
   };
   await ref.set(record);
   return record;
+}
+
+export async function updateClient(
+  user: SessionUser,
+  clientId: string,
+  input: {
+    name?: string;
+    knowledgeSource?: ClientRecord['knowledgeSource'];
+  },
+): Promise<ClientRecord> {
+  if (!isPlatformAdmin(user) && !canAdministerClient(user, clientId)) {
+    const error = new Error('Forbidden');
+    error.name = 'ForbiddenError';
+    throw error;
+  }
+  const db = requireAdminDb();
+  const ref = db.collection(COLLECTIONS.clients).doc(clientId);
+  const snap = await ref.get();
+  if (!snap.exists) {
+    const error = new Error('Not found');
+    error.name = 'NotFoundError';
+    throw error;
+  }
+  const existing = snap.data() as ClientRecord;
+  const updates: Partial<ClientRecord> = { updatedAt: Date.now() };
+  if (typeof input.name === 'string' && input.name.trim()) {
+    updates.name = input.name.trim();
+  }
+  if (input.knowledgeSource) {
+    updates.knowledgeSource = {
+      type: input.knowledgeSource.type || 'none',
+      ...(input.knowledgeSource.endpoint
+        ? { endpoint: input.knowledgeSource.endpoint.trim() }
+        : {}),
+      ...(input.knowledgeSource.prefix ? { prefix: input.knowledgeSource.prefix.trim() } : {}),
+      ...(input.knowledgeSource.label ? { label: input.knowledgeSource.label.trim() } : {}),
+    };
+  }
+  await ref.set(updates, { merge: true });
+  return { ...existing, ...updates };
 }
 
 export async function listGroups(user: SessionUser, clientId: string): Promise<GroupRecord[]> {

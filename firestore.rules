@@ -105,6 +105,14 @@ service cloud.firestore {
       allow update, delete: if isClientAdmin(resource.data.clientId);
     }
 
+    // ── Path intakes ───────────────────────────────────────────────────────
+    match /pathIntakes/{intakeId} {
+      allow read: if signedIn() && (
+        resource.data.uid == request.auth.uid || isManagerOrAbove(resource.data.clientId)
+      );
+      allow write: if false;
+    }
+
     // ── Scorecards ─────────────────────────────────────────────────────────
     // Learners read their own; managers and admins read their tenant's. Scores
     // are produced by the scorecard agent through the Admin SDK.

@@ -47,6 +47,19 @@ export async function appendOccEvent(input: {
   if (db) {
     await db.events.add(event);
   }
+
+  // Fire-and-forget tenancy sync when we know the classroom/stage id.
+  if (input.stageId) {
+    void import('@/lib/analytics/client-sync')
+      .then((m) =>
+        m.enqueueAnalyticsSync({
+          classroomId: input.stageId,
+          events: [event],
+        }),
+      )
+      .catch(() => undefined);
+  }
+
   return event;
 }
 

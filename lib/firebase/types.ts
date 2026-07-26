@@ -56,8 +56,24 @@ export interface ClientRecord {
     logoUrl?: string;
     primaryColor?: string;
   };
+  /**
+   * Optional external knowledge source (HTTP JSON or GCS prefix) merged into
+   * learning context when building paths / personalizing playback.
+   */
+  knowledgeSource?: ClientKnowledgeSource;
   createdAt: number;
   updatedAt: number;
+}
+
+export type ClientKnowledgeSourceType = 'none' | 'http' | 'gcs';
+
+export interface ClientKnowledgeSource {
+  type: ClientKnowledgeSourceType;
+  /** HTTP endpoint returning JSON `{ documents: [{ title, text }] }` or plain text. */
+  endpoint?: string;
+  /** GCS / Firebase Storage prefix under the project bucket. */
+  prefix?: string;
+  label?: string;
 }
 
 export interface GroupRecord {
@@ -81,9 +97,29 @@ export interface UserRecord {
   clientId: string | null;
   groupIds: string[];
   status: 'active' | 'disabled';
+  /** Long-form learning context (replaces short local bio for personalization). */
+  learningContext?: string;
+  learningContextUpdatedAt?: number;
   createdAt: number;
   updatedAt: number;
   lastLoginAt?: number;
+}
+
+/** Per-path intake captured before a learner opens an assigned classroom. */
+export interface PathIntakeRecord {
+  /** `${uid}_${pathId}` */
+  id: string;
+  uid: string;
+  pathId: string;
+  clientId: string;
+  /** Free-form context for this path (long text). */
+  contextText: string;
+  /** Storage object paths under clients/{clientId}/intakes/... */
+  filePaths: string[];
+  /** Extracted text snippets from uploaded docs (server-side). */
+  extractedText?: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 /**
@@ -159,9 +195,29 @@ export interface ScorecardRecord {
   criteria: CriterionScore[];
   occEventCount: number;
   timeSpentMs: number;
+  /** Rule/LLM-generated insights for dashboards. */
+  insights?: string[];
+  quizSummary?: {
+    attempted: number;
+    correct: number;
+    averageScore: number;
+  };
   startedAt?: number;
   completedAt?: number;
   updatedAt: number;
+}
+
+/** Tenancy envelope for OCC events persisted to Firestore. */
+export interface OccEventRecord {
+  id: string;
+  uid: string;
+  clientId: string;
+  pathId: string;
+  classroomId?: string;
+  groupIds: string[];
+  createdAt: number;
+  /** Original client OCC payload (sessionId, type, phase, …). */
+  payload: Record<string, unknown>;
 }
 
 /** Firestore collection names, centralized to avoid typo drift. */
@@ -173,4 +229,9 @@ export const COLLECTIONS = {
   pathAssignments: 'pathAssignments',
   scorecards: 'scorecards',
   occEvents: 'occEvents',
+  pathIntakes: 'pathIntakes',
 } as const;
+
+/** Soft caps for learning context textareas. */
+export const LEARNING_CONTEXT_MAX_CHARS = 12_000;
+export const NICKNAME_MAX_CHARS = 80;

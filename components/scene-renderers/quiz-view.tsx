@@ -32,6 +32,8 @@ import {
   writeSubmittedResults,
   type SubmittedState,
 } from '@/lib/quiz/persistence';
+import { useMediaStageId } from '@/lib/contexts/media-stage-context';
+import { enqueueAnalyticsSync } from '@/lib/analytics/client-sync';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -688,6 +690,7 @@ function ScoreBanner({
 
 export function QuizView({ questions, sceneId }: QuizViewProps) {
   const { t, locale } = useI18n();
+  const classroomId = useMediaStageId();
 
   // Rehydrate submitted state from localStorage on first mount. Runs once.
   const [initialSubmitted] = useState<SubmittedState>(() => readSubmittedState(sceneId));
@@ -788,12 +791,23 @@ export function QuizView({ questions, sceneId }: QuizViewProps) {
       setResults(ordered);
       setPhase('reviewing');
       writeSubmittedResults(sceneId, ordered);
+
+      if (classroomId && ordered.length > 0) {
+        const correct = ordered.filter((r) => r.correct === true).length;
+        const attempted = ordered.length;
+        const averageScore = Math.round((100 * correct) / attempted);
+        enqueueAnalyticsSync({
+          classroomId,
+          quiz: { attempted, correct, averageScore },
+          progress: { status: 'in_progress' },
+        });
+      }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [phase, questions, answers, locale, sceneId]);
+  }, [phase, questions, answers, locale, sceneId, classroomId]);
 
   const handleRetry = useCallback(() => {
     setPhase('not_started');

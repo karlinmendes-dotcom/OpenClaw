@@ -12,7 +12,8 @@ export async function GET(request: Request) {
     if (!isAdminConfigured()) {
       return apiError('NOT_CONFIGURED', 503, 'Firebase Admin is not configured');
     }
-    const user = await requireApiUser('client_admin');
+    // Managers need read access for team dashboard filters.
+    const user = await requireApiUser('manager');
     const clientId = new URL(request.url).searchParams.get('clientId');
     if (!clientId) return apiError('MISSING_REQUIRED_FIELD', 400, 'clientId is required');
     const groups = await listGroups(user, clientId);

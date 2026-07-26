@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   ImagePlus,
+  LayoutDashboard,
   LogOut,
   Pencil,
   Settings,
@@ -16,6 +17,7 @@ import {
   Moon,
   Monitor,
   ChevronUp,
+  Users,
 } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { LanguageSwitcher } from '@/components/language-switcher';
@@ -27,7 +29,7 @@ import { SettingsDialog } from '@/components/settings';
 import { GenerationToolbar } from '@/components/generation/generation-toolbar';
 import { useTheme } from '@/lib/hooks/use-theme';
 import { useAuth } from '@/lib/hooks/use-auth';
-import { canAccessAdmin, canConfigureAi } from '@/lib/firebase/roles';
+import { canAccessAdmin, canConfigureAi, canReadClientDashboards } from '@/lib/firebase/roles';
 import { nanoid } from 'nanoid';
 import { deleteDocumentBlob, storeDocumentBlob } from '@/lib/utils/image-storage';
 import { normalizeDocumentMimeType } from '@/lib/document/mime';
@@ -47,6 +49,7 @@ import { SpeechButton } from '@/components/audio/speech-button';
 import { useImportClassroom } from '@/lib/import/use-import-classroom';
 import { DestinationCatalog } from '@/components/home/destination-catalog';
 import { AssignedPathsLibrary } from '@/components/home/assigned-paths-library';
+import { PathIntakeModal } from '@/components/home/path-intake-modal';
 import { FreeRequestPanel } from '@/components/home/free-request-panel';
 import type { KnowledgeDestination } from '@/lib/mpe/destinations';
 
@@ -82,6 +85,9 @@ function HomePage() {
   const { user, enabled: authEnabled, loading: authLoading, signOut } = useAuth();
   const showAiSettings = !authEnabled || canConfigureAi(user);
   const showAdmin = authEnabled && canAccessAdmin(user);
+  const showDashboard = authEnabled && Boolean(user);
+  const showTeamDashboard =
+    authEnabled && Boolean(user?.clientId && canReadClientDashboards(user, user.clientId));
   const isLearnerView = authEnabled && user?.role === 'learner';
   const [form, setForm] = useState<FormState>(initialFormState);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -90,6 +96,7 @@ function HomePage() {
   >(undefined);
   const [destinations, setDestinations] = useState<KnowledgeDestination[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
+  const [intakeTarget, setIntakeTarget] = useState<KnowledgeDestination | null>(null);
 
   // Draft cache for requirement text
   const { cachedValue: cachedRequirement, updateCache: updateRequirementCache } =
@@ -233,10 +240,12 @@ function HomePage() {
 
     try {
       const userProfile = useUserProfileStore.getState();
+      const learningContext =
+        userProfile.learningContext?.trim() || userProfile.bio?.trim() || undefined;
       const requirements: UserRequirements = {
         requirement,
         userNickname: userProfile.nickname || undefined,
-        userBio: userProfile.bio || undefined,
+        userBio: learningContext,
         webSearch: form.webSearch || mpeMode || undefined,
         interactiveMode: mpeMode
           ? false
@@ -319,7 +328,7 @@ function HomePage() {
     }
   };
 
-  const startFromDestination = (destination: KnowledgeDestination) => {
+  const openClassroom = (destination: KnowledgeDestination) => {
     if (destination.classroomId) {
       router.push(`/classroom/${destination.classroomId}`);
       return;
@@ -333,6 +342,32 @@ function HomePage() {
       mpeMode: true,
       destinationId: destination.id,
     });
+  };
+
+  const startFromDestination = async (destination: KnowledgeDestination) => {
+    if (!destination.classroomId) {
+      openClassroom(destination);
+      return;
+    }
+    // Learners/staff opening a packaged path: ensure path intake once.
+    if (authEnabled && user) {
+      try {
+        const res = await fetch(
+          `/api/path-intake?pathId=${encodeURIComponent(destination.id)}`,
+          { cache: 'no-store' },
+        );
+        const data = await res.json();
+        if (res.ok && data.intake?.contextText) {
+          openClassroom(destination);
+          return;
+        }
+      } catch {
+        /* show intake modal */
+      }
+      setIntakeTarget(destination);
+      return;
+    }
+    openClassroom(destination);
   };
 
   const canGenerate = !!form.requirement.trim() && hasUsableProvider && showAiSettings;
@@ -395,6 +430,27 @@ function HomePage() {
         ref={toolbarRef}
         className="fixed top-4 right-4 z-50 flex items-center gap-1 bg-card/80 backdrop-blur-md px-2 py-1.5 rounded-full border border-border shadow-sm"
       >
+        {showDashboard && (
+          <>
+            <button
+              onClick={() => router.push('/dashboard')}
+              className="p-2 rounded-full text-muted-foreground hover:bg-background hover:text-foreground hover:shadow-sm transition-all"
+              title="Mi progreso"
+            >
+              <LayoutDashboard className="w-4 h-4" />
+            </button>
+            {showTeamDashboard && (
+              <button
+                onClick={() => router.push('/dashboard/team')}
+                className="p-2 rounded-full text-muted-foreground hover:bg-background hover:text-foreground hover:shadow-sm transition-all"
+                title="Dashboard de equipo"
+              >
+                <Users className="w-4 h-4" />
+              </button>
+            )}
+            <div className="w-[1px] h-4 bg-border" />
+          </>
+        )}
         {showAdmin && (
           <>
             <button
@@ -650,10 +706,24 @@ function HomePage() {
           loading={catalogLoading}
           canManage={!isLearnerView}
           importing={importing}
-          onOpen={startFromDestination}
+          onOpen={(d) => void startFromDestination(d)}
           onImport={triggerFileSelect}
         />
       </motion.div>
+
+      {intakeTarget && (
+        <PathIntakeModal
+          pathId={intakeTarget.id}
+          pathTitle={intakeTarget.title}
+          open={Boolean(intakeTarget)}
+          onClose={() => setIntakeTarget(null)}
+          onComplete={() => {
+            const dest = intakeTarget;
+            setIntakeTarget(null);
+            if (dest) openClassroom(dest);
+          }}
+        />
+      )}
 
       {/* Footer — flows with content, at the very end */}
       <div className="mt-auto pt-12 pb-4 text-center text-xs text-muted-foreground">
@@ -672,12 +742,16 @@ function isCustomAvatar(src: string) {
 
 function GreetingBar() {
   const { t } = useI18n();
+  const { enabled: authEnabled, user } = useAuth();
   const avatar = useUserProfileStore((s) => s.avatar);
   const nickname = useUserProfileStore((s) => s.nickname);
+  const learningContext = useUserProfileStore((s) => s.learningContext);
   const bio = useUserProfileStore((s) => s.bio);
   const setAvatar = useUserProfileStore((s) => s.setAvatar);
   const setNickname = useUserProfileStore((s) => s.setNickname);
-  const setBio = useUserProfileStore((s) => s.setBio);
+  const setLearningContext = useUserProfileStore((s) => s.setLearningContext);
+  const effectiveContext = learningContext || bio;
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [open, setOpen] = useState(false);
   const [editingName, setEditingName] = useState(false);
@@ -688,6 +762,18 @@ function GreetingBar() {
   const containerRef = useRef<HTMLDivElement>(null);
 
   const displayName = nickname || t('profile.defaultNickname');
+
+  const scheduleProfileSync = (text: string) => {
+    if (!authEnabled || !user) return;
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      void fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ learningContext: text }),
+      }).catch(() => undefined);
+    }, 800);
+  };
 
   // Click-outside to collapse
   useEffect(() => {
@@ -847,7 +933,7 @@ function GreetingBar() {
                           }
                         }}
                         onBlur={commitName}
-                        maxLength={20}
+                        maxLength={80}
                         placeholder={t('profile.defaultNickname')}
                         className="flex-1 min-w-0 h-6 bg-transparent border-b border-border/80 text-[13px] font-semibold text-foreground outline-none placeholder:text-muted-foreground/40"
                       />
@@ -930,15 +1016,24 @@ function GreetingBar() {
                   )}
                 </AnimatePresence>
 
-                {/* Bio */}
+                {/* Learning context */}
                 <UITextarea
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value)}
-                  placeholder={t('profile.bioPlaceholder')}
-                  maxLength={200}
-                  rows={2}
-                  className="resize-none border-border/40 bg-transparent min-h-[72px] !text-[13px] !leading-relaxed placeholder:!text-[11px] placeholder:!leading-relaxed focus-visible:ring-1 focus-visible:ring-border/60"
+                  value={effectiveContext}
+                  onChange={(e) => {
+                    setLearningContext(e.target.value);
+                    scheduleProfileSync(e.target.value);
+                  }}
+                  placeholder={
+                    t('profile.bioPlaceholder') ||
+                    'Describe tu rol, experiencia, objetivos y contexto operativo (hasta 12.000 caracteres). Se combina con archivos y la fuente de conocimiento del cliente.'
+                  }
+                  maxLength={12000}
+                  rows={6}
+                  className="text-xs min-h-[120px] max-h-[280px]"
                 />
+                <div className="text-[10px] text-muted-foreground text-right mt-1">
+                  {effectiveContext.length}/12000
+                </div>
               </div>
             </div>
           </motion.div>

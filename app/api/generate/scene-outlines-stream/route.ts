@@ -312,10 +312,31 @@ export async function POST(req: NextRequest) {
     requirementSnippet = requirements?.requirement?.substring(0, 60);
 
     // Build user profile string for language inference context
-    const userProfileText =
+    let userProfileText =
       requirements.userNickname || requirements.userBio
         ? `## Student Profile\n\nStudent: ${requirements.userNickname || 'Unknown'}${requirements.userBio ? ` — ${requirements.userBio}` : ''}\n\nConsider this student's background when designing the course. Adapt difficulty, examples, and teaching approach accordingly.\n\n---`
         : '';
+
+    // Enrich with path metadata + client knowledge when destinationId is set.
+    if (requirements.destinationId) {
+      try {
+        const { buildLearningContext, loadLearningPath, loadClientRecord } = await import(
+          '@/lib/server/learning-context'
+        );
+        const path = await loadLearningPath(requirements.destinationId);
+        const client = path?.clientId ? await loadClientRecord(path.clientId) : null;
+        const enriched = await buildLearningContext({
+          path,
+          client,
+          profileOverride: requirements.userBio,
+        });
+        if (enriched.trim()) {
+          userProfileText = `${userProfileText}\n\n${enriched}`.trim();
+        }
+      } catch (enrichError) {
+        log.warn('Could not enrich learning context from destination:', enrichError);
+      }
+    }
 
     // Detect vision capability
     const hasVision = !!modelInfo?.capabilities?.vision;
