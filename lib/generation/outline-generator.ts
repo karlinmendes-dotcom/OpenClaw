@@ -10,7 +10,9 @@ import type {
   SceneOutline,
   PdfImage,
   ImageMapping,
+  WidgetOutline,
 } from '@/lib/types/generation';
+import type { WidgetType } from '@/lib/types/widgets';
 import { buildPrompt, PROMPT_IDS } from '@/lib/prompts';
 import { formatImageDescription, formatImagePlaceholder } from './prompt-formatters';
 import { sortDocumentImagesForVision } from '@/lib/document/bundle';
@@ -19,6 +21,85 @@ import { uniquifyMediaElementIds } from './scene-builder';
 import type { AICallFn, GenerationResult } from './pipeline-types';
 import { createLogger } from '@/lib/logger';
 const log = createLogger('Generation');
+
+/** Valid top-level scene outline types. */
+const SCENE_OUTLINE_TYPES = new Set<SceneOutline['type']>(['slide', 'quiz', 'interactive', 'pbl']);
+
+/**
+ * Widget types the LLM sometimes mistakenly puts in `outline.type`
+ * instead of `outline.widgetType` with `type: "interactive"`.
+ */
+const WIDGET_AS_SCENE_TYPES = new Set<string>([
+  'simulation',
+  'diagram',
+  'code',
+  'game',
+  'visualization3d',
+  'procedural-skill',
+]);
+
+function defaultWidgetOutline(widgetType: WidgetType, outline: SceneOutline): WidgetOutline {
+  if (outline.widgetOutline) return outline.widgetOutline;
+  switch (widgetType) {
+    case 'simulation':
+      return { concept: outline.title, keyVariables: outline.keyPoints?.slice(0, 3) };
+    case 'diagram':
+      return { diagramType: 'flowchart', nodeCount: Math.max(4, outline.keyPoints?.length || 4) };
+    case 'code':
+      return { language: 'python', challengeType: 'practice' };
+    case 'game':
+      return {
+        gameType: 'strategy',
+        challenge: outline.description || outline.title,
+      };
+    case 'visualization3d':
+      return {
+        visualizationType: 'custom',
+        objects: outline.keyPoints?.slice(0, 4) || [outline.title],
+        interactions: ['orbit'],
+      };
+    case 'procedural-skill':
+      return {
+        procedureType: 'operation',
+        task: outline.title,
+        tools: ['checklist'],
+        steps: outline.keyPoints?.length ? outline.keyPoints : [outline.description || outline.title],
+        successCriteria: ['Completar correctamente'],
+        errorConsequences: ['Requiere corrección'],
+      };
+    default:
+      return { concept: outline.title };
+  }
+}
+
+/**
+ * Coerce LLM mistakes where a widget type was used as the scene `type`.
+ * Returns the outline unchanged when `type` is already a valid scene type.
+ */
+export function normalizeOutlineSceneType(outline: SceneOutline): SceneOutline {
+  const rawType = String(outline.type || '');
+  if (SCENE_OUTLINE_TYPES.has(rawType as SceneOutline['type'])) {
+    return outline;
+  }
+
+  if (WIDGET_AS_SCENE_TYPES.has(rawType)) {
+    const widgetType = (outline.widgetType || rawType) as WidgetType;
+    log.warn(
+      `Outline "${outline.title}" used widget type "${rawType}" as scene type; coercing to interactive/${widgetType}`,
+    );
+    return {
+      ...outline,
+      type: 'interactive',
+      widgetType,
+      widgetOutline: defaultWidgetOutline(widgetType, outline),
+    };
+  }
+
+  log.warn(
+    `Outline "${outline.title}" has unknown type "${rawType}"; falling back to slide`,
+  );
+  return { ...outline, type: 'slide' };
+}
 
 /**
  * Used when the outline stage fails to produce an explicit directive (LLM
@@ -189,6 +270,8 @@ export function applyOutlineFallbacks(
   hasLanguageModel: boolean,
   options: { allowProceduralSkill?: boolean } = {},
 ): SceneOutline {
+  outline = normalizeOutlineSceneType(outline);
+
   // Ultra Mode: interactive scenes with widgetType + widgetOutline are valid
   const hasWidgetConfig = outline.widgetType && outline.widgetOutline;
 

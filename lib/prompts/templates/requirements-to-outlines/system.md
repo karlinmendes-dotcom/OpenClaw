@@ -156,13 +156,15 @@ When generating an interactive scene, you MUST select the appropriate widget typ
 
 **Selection Logic:**
 
-| Concept Characteristics | Widget Type | widgetOutline Fields |
-|-------------------------|-------------|---------------------|
+| Concept Characteristics | Widget Type (`widgetType`) | widgetOutline Fields |
+|-------------------------|----------------------------|---------------------|
 | Physics/chemistry phenomena with adjustable parameters | `simulation` | `concept`, `keyVariables` |
 | Processes, workflows, cause-effect chains | `diagram` | `diagramType` |
 | Programming concepts, algorithms | `code` | `language` |
 | Practice activities, gamified assessment | `game` | `gameType`, `challenge` |
 | Biological/geometric structures, 3D models | `visualization3d` | `visualizationType`, `objects` |
+
+**CRITICAL:** `simulation`, `diagram`, `code`, `game`, and `visualization3d` are **widgetType values**, NOT scene `type` values. Never set `"type": "simulation"`. Always use `"type": "interactive"` with `"widgetType": "simulation"` (or the matching widget).
 
 **widgetOutline Format by Type:**
 

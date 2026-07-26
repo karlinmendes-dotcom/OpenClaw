@@ -183,7 +183,9 @@ export async function POST(req: NextRequest) {
     });
 
     if (!content) {
-      log.error(`Failed to generate content for: "${effectiveOutline.title}"`);
+      log.error(
+        `Failed to generate content for: "${effectiveOutline.title}" (type=${effectiveOutline.type}, widgetType=${effectiveOutline.widgetType ?? 'none'})`,
+      );
 
       return apiError(
         'GENERATION_FAILED',
