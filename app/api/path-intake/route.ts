@@ -11,7 +11,7 @@ export const runtime = 'nodejs';
 export async function GET() {
   log.warn('Deprecated /api/path-intake GET called');
   return apiError(
-    'GONE',
+    'NOT_FOUND',
     410,
     'Path intake moved to Admin → Rutas (authoring context)',
   );
@@ -20,7 +20,7 @@ export async function GET() {
 export async function POST() {
   log.warn('Deprecated /api/path-intake POST called');
   return apiError(
-    'GONE',
+    'NOT_FOUND',
     410,
     'Path intake moved to Admin → Rutas (authoring context)',
   );
