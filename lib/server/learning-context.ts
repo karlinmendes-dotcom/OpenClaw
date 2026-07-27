@@ -30,13 +30,13 @@ export function formatLearningContextParts(parts: LearningContextParts): string 
   const blocks: string[] = [];
 
   if (parts.profile?.trim()) {
-    blocks.push(`## Learner profile / learning context\n\n${parts.profile.trim()}`);
+    blocks.push(`## Path authoring context\n\n${parts.profile.trim()}`);
   }
   if (parts.intake?.trim()) {
-    blocks.push(`## Path-specific intake\n\n${parts.intake.trim()}`);
+    blocks.push(`## Path authoring notes\n\n${parts.intake.trim()}`);
   }
   if (parts.intakeExtract?.trim()) {
-    blocks.push(`## Intake documents (extracted)\n\n${parts.intakeExtract.trim()}`);
+    blocks.push(`## Authoring documents (extracted)\n\n${parts.intakeExtract.trim()}`);
   }
   if (parts.pathBrief?.trim()) {
     blocks.push(`## Learning path brief\n\n${parts.pathBrief.trim()}`);
@@ -153,10 +153,16 @@ export async function buildLearningContext(args: {
   profileOverride?: string;
 }): Promise<string> {
   const knowledge = await fetchClientKnowledgeDocuments(args.client?.knowledgeSource);
+  // Prefer path-level authoring context (admin). Legacy per-learner intake is
+  // only a fallback for older records.
+  const authoringNotes =
+    args.path?.authoringContext?.trim() || args.intake?.contextText || undefined;
+  const authoringExtract =
+    args.path?.authoringExtractedText?.trim() || args.intake?.extractedText || undefined;
   return formatLearningContextParts({
     profile: args.profileOverride ?? args.user?.learningContext,
-    intake: args.intake?.contextText,
-    intakeExtract: args.intake?.extractedText,
+    intake: authoringNotes,
+    intakeExtract: authoringExtract,
     pathBrief: args.path?.requirementPrompt,
     operationalProblem: args.path?.operationalProblem,
     evidenceRefs: args.path?.evidenceRefs,

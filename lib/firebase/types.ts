@@ -105,7 +105,7 @@ export interface UserRecord {
   lastLoginAt?: number;
 }
 
-/** Per-path intake captured before a learner opens an assigned classroom. */
+/** @deprecated Learner-keyed intakes; authoring context lives on LearningPathRecord. */
 export interface PathIntakeRecord {
   /** `${uid}_${pathId}` */
   id: string;
@@ -144,6 +144,16 @@ export interface LearningPathRecord {
    * offered to every client.
    */
   clientId: string | null;
+  /**
+   * Admin-authored operational context for this path (roles, SOPs, risks,
+   * transfer goals). Used when generating/refining the classroom — not filled
+   * by learners.
+   */
+  authoringContext?: string;
+  /** Storage object paths for admin-uploaded authoring documents. */
+  authoringFilePaths?: string[];
+  /** Extracted text from authoring documents. */
+  authoringExtractedText?: string;
   /** When set, opening this path loads an existing classroom instead of generating. */
   classroomId?: string;
   /** Storage path of the pre-generated classroom package, when packaged. */

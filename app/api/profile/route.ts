@@ -35,7 +35,7 @@ export async function GET() {
   }
 }
 
-/** Update learning context / display fields on the signed-in user's own record. */
+/** Update display fields. Authoring context is admin path metadata — not for learners. */
 export async function PATCH(request: Request) {
   try {
     if (!isAdminConfigured()) {
@@ -48,7 +48,15 @@ export async function PATCH(request: Request) {
     };
 
     const updates: Record<string, unknown> = { updatedAt: Date.now() };
+    // Long authoring context is only for staff who generate paths (home FreeRequestPanel).
     if (typeof body.learningContext === 'string') {
+      if (user.role === 'learner') {
+        return apiError(
+          'FORBIDDEN',
+          403,
+          'Authoring context is configured in Admin → Rutas, not by learners',
+        );
+      }
       updates.learningContext = body.learningContext.slice(0, LEARNING_CONTEXT_MAX_CHARS);
       updates.learningContextUpdatedAt = Date.now();
     }

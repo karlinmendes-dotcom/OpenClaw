@@ -49,9 +49,9 @@ import { SpeechButton } from '@/components/audio/speech-button';
 import { useImportClassroom } from '@/lib/import/use-import-classroom';
 import { DestinationCatalog } from '@/components/home/destination-catalog';
 import { AssignedPathsLibrary } from '@/components/home/assigned-paths-library';
-import { PathIntakeModal } from '@/components/home/path-intake-modal';
 import { FreeRequestPanel } from '@/components/home/free-request-panel';
 import type { KnowledgeDestination } from '@/lib/mpe/destinations';
+import { LEARNING_CONTEXT_MAX_CHARS } from '@/lib/firebase/types';
 
 const log = createLogger('Home');
 
@@ -96,7 +96,6 @@ function HomePage() {
   >(undefined);
   const [destinations, setDestinations] = useState<KnowledgeDestination[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
-  const [intakeTarget, setIntakeTarget] = useState<KnowledgeDestination | null>(null);
 
   // Draft cache for requirement text
   const { cachedValue: cachedRequirement, updateCache: updateRequirementCache } =
@@ -344,29 +343,7 @@ function HomePage() {
     });
   };
 
-  const startFromDestination = async (destination: KnowledgeDestination) => {
-    if (!destination.classroomId) {
-      openClassroom(destination);
-      return;
-    }
-    // Learners/staff opening a packaged path: ensure path intake once.
-    if (authEnabled && user) {
-      try {
-        const res = await fetch(
-          `/api/path-intake?pathId=${encodeURIComponent(destination.id)}`,
-          { cache: 'no-store' },
-        );
-        const data = await res.json();
-        if (res.ok && data.intake?.contextText) {
-          openClassroom(destination);
-          return;
-        }
-      } catch {
-        /* show intake modal */
-      }
-      setIntakeTarget(destination);
-      return;
-    }
+  const startFromDestination = (destination: KnowledgeDestination) => {
     openClassroom(destination);
   };
 
@@ -626,10 +603,19 @@ function HomePage() {
                 <div className="px-3 pt-3">
                   <GreetingBar />
                 </div>
+                <div className="px-3 pt-2 space-y-1.5">
+                  <label className="text-[11px] font-medium text-muted-foreground">
+                    Contexto de autoría (roles, procesos, riesgos)
+                  </label>
+                  <AuthoringContextField />
+                  <p className="text-[10px] text-muted-foreground">
+                    Para crear rutas. Tras publicar, también puedes editarlo en Admin → Rutas.
+                  </p>
+                </div>
                 <textarea
                   ref={textareaRef}
                   placeholder={t('upload.requirementPlaceholder')}
-                  className="w-full resize-none border-0 bg-transparent px-4 pt-1 pb-2 text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none min-h-[100px] max-h-[240px]"
+                  className="w-full resize-none border-0 bg-transparent px-4 pt-2 pb-2 text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none min-h-[100px] max-h-[240px]"
                   value={form.requirement}
                   onChange={(e) => updateForm('requirement', e.target.value)}
                   onKeyDown={handleKeyDown}
@@ -706,30 +692,57 @@ function HomePage() {
           loading={catalogLoading}
           canManage={!isLearnerView}
           importing={importing}
-          onOpen={(d) => void startFromDestination(d)}
+          onOpen={startFromDestination}
           onImport={triggerFileSelect}
         />
       </motion.div>
-
-      {intakeTarget && (
-        <PathIntakeModal
-          pathId={intakeTarget.id}
-          pathTitle={intakeTarget.title}
-          open={Boolean(intakeTarget)}
-          onClose={() => setIntakeTarget(null)}
-          onComplete={() => {
-            const dest = intakeTarget;
-            setIntakeTarget(null);
-            if (dest) openClassroom(dest);
-          }}
-        />
-      )}
 
       {/* Footer — flows with content, at the very end */}
       <div className="mt-auto pt-12 pb-4 text-center text-xs text-muted-foreground">
         Multiversica
       </div>
     </div>
+  );
+}
+
+function AuthoringContextField() {
+  const { enabled: authEnabled, user } = useAuth();
+  const learningContext = useUserProfileStore((s) => s.learningContext);
+  const bio = useUserProfileStore((s) => s.bio);
+  const setLearningContext = useUserProfileStore((s) => s.setLearningContext);
+  const effectiveContext = learningContext || bio;
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scheduleSync = (text: string) => {
+    if (!authEnabled || !user) return;
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      void fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ learningContext: text }),
+      }).catch(() => undefined);
+    }, 800);
+  };
+
+  return (
+    <>
+      <UITextarea
+        value={effectiveContext}
+        onChange={(e) => {
+          const next = e.target.value.slice(0, LEARNING_CONTEXT_MAX_CHARS);
+          setLearningContext(next);
+          scheduleSync(next);
+        }}
+        placeholder="Roles objetivo, procesos, riesgos, excepciones y criterios de transferencia que debe cubrir la ruta…"
+        maxLength={LEARNING_CONTEXT_MAX_CHARS}
+        rows={5}
+        className="text-xs min-h-[100px] max-h-[220px]"
+      />
+      <div className="text-[10px] text-muted-foreground text-right">
+        {effectiveContext.length}/{LEARNING_CONTEXT_MAX_CHARS}
+      </div>
+    </>
   );
 }
 
@@ -742,16 +755,10 @@ function isCustomAvatar(src: string) {
 
 function GreetingBar() {
   const { t } = useI18n();
-  const { enabled: authEnabled, user } = useAuth();
   const avatar = useUserProfileStore((s) => s.avatar);
   const nickname = useUserProfileStore((s) => s.nickname);
-  const learningContext = useUserProfileStore((s) => s.learningContext);
-  const bio = useUserProfileStore((s) => s.bio);
   const setAvatar = useUserProfileStore((s) => s.setAvatar);
   const setNickname = useUserProfileStore((s) => s.setNickname);
-  const setLearningContext = useUserProfileStore((s) => s.setLearningContext);
-  const effectiveContext = learningContext || bio;
-  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [open, setOpen] = useState(false);
   const [editingName, setEditingName] = useState(false);
@@ -762,18 +769,6 @@ function GreetingBar() {
   const containerRef = useRef<HTMLDivElement>(null);
 
   const displayName = nickname || t('profile.defaultNickname');
-
-  const scheduleProfileSync = (text: string) => {
-    if (!authEnabled || !user) return;
-    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
-    syncTimerRef.current = setTimeout(() => {
-      void fetch('/api/profile', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ learningContext: text }),
-      }).catch(() => undefined);
-    }, 800);
-  };
 
   // Click-outside to collapse
   useEffect(() => {
@@ -1015,25 +1010,6 @@ function GreetingBar() {
                     </motion.div>
                   )}
                 </AnimatePresence>
-
-                {/* Learning context */}
-                <UITextarea
-                  value={effectiveContext}
-                  onChange={(e) => {
-                    setLearningContext(e.target.value);
-                    scheduleProfileSync(e.target.value);
-                  }}
-                  placeholder={
-                    t('profile.bioPlaceholder') ||
-                    'Describe tu rol, experiencia, objetivos y contexto operativo (hasta 12.000 caracteres). Se combina con archivos y la fuente de conocimiento del cliente.'
-                  }
-                  maxLength={12000}
-                  rows={6}
-                  className="text-xs min-h-[120px] max-h-[280px]"
-                />
-                <div className="text-[10px] text-muted-foreground text-right mt-1">
-                  {effectiveContext.length}/12000
-                </div>
               </div>
             </div>
           </motion.div>

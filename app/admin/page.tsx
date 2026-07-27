@@ -15,6 +15,7 @@ import type {
   UserRecord,
   UserRole,
 } from '@/lib/firebase/types';
+import { LEARNING_CONTEXT_MAX_CHARS } from '@/lib/firebase/types';
 import type { StageListItem } from '@/lib/utils/stage-storage';
 import { listStages, loadStageData } from '@/lib/utils/stage-storage';
 import type { Scene, Stage } from '@/lib/types/stage';
@@ -841,6 +842,7 @@ function PathsPanel({
     status?: 'draft' | 'published' | 'archived';
     assets?: Array<{ path: string; contentType: string; base64: string }>;
     preUploadedAssetCount?: number;
+    authoringContext?: string;
   }) => Promise<void>;
   onSave: (payload: Partial<LearningPathRecord>) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
@@ -874,6 +876,23 @@ function PathsPanel({
       throw new Error('No se pudo cargar el aula local');
     }
     const prepared = await prepareClassroomPublishPayload(item.id, data.stage, data.scenes);
+    // Seed path authoring context from the staff profile draft used during generation.
+    let authoringContext: string | undefined;
+    try {
+      const { getEffectiveLearningContext } = await import('@/lib/store/user-profile');
+      authoringContext = getEffectiveLearningContext() || undefined;
+    } catch {
+      /* optional */
+    }
+    const basePayload = {
+      stage: prepared.stage,
+      scenes: prepared.scenes,
+      title: item.name,
+      summary: item.description,
+      status: 'published' as const,
+      assets: [] as Array<{ path: string; contentType: string; base64: string }>,
+      ...(authoringContext ? { authoringContext } : {}),
+    };
     // Upload media/audio in chunks first — a single POST with all base64 assets
     // exceeds Vercel’s ~4.5MB body limit (HTTP 413).
     if (prepared.assets.length) {
@@ -885,24 +904,12 @@ function PathsPanel({
         throw new Error(errors[0] || 'No se pudieron subir los archivos de media');
       }
       await onPublish({
-        stage: prepared.stage,
-        scenes: prepared.scenes,
-        title: item.name,
-        summary: item.description,
-        status: 'published',
-        assets: [],
+        ...basePayload,
         preUploadedAssetCount: uploaded,
       });
       return;
     }
-    await onPublish({
-      stage: prepared.stage,
-      scenes: prepared.scenes,
-      title: item.name,
-      summary: item.description,
-      status: 'published',
-      assets: [],
-    });
+    await onPublish(basePayload);
   };
 
   const exportByClassroomId = async (classroomId: string) => {
@@ -992,8 +999,10 @@ function PathsPanel({
         <div>
           <h2 className="text-sm font-medium">Rutas publicadas (asignables)</h2>
           <p className="text-xs text-muted-foreground mt-1">
-            Estas son las que aparecen en Asignaciones y en el catálogo de learners. Si dice
-            &quot;falta sincronizar&quot;, republica desde el aula local de este dispositivo.
+            Estas son las que aparecen en Asignaciones y en el catálogo de learners. El contexto de
+            autoría (roles, procesos, problema operativo) se define aquí — no lo pide el cliente
+            final. Si dice &quot;falta sincronizar&quot;, republica desde el aula local de este
+            dispositivo.
           </p>
         </div>
         <ul className="divide-y divide-border rounded-xl border border-border">
@@ -1015,7 +1024,9 @@ function PathsPanel({
                         ? ' · falta sincronizar a Storage'
                         : ''}
                   </div>
-                  <Label className="text-[10px] text-muted-foreground">Brief / requirementPrompt</Label>
+                  <Label className="text-[10px] text-muted-foreground">
+                    Brief / requisito de generación
+                  </Label>
                   <textarea
                     className="w-full min-h-[64px] rounded-md border border-border bg-background px-2 py-1.5 text-xs"
                     defaultValue={p.requirementPrompt}
@@ -1028,7 +1039,38 @@ function PathsPanel({
                     }}
                   />
                   <Label className="text-[10px] text-muted-foreground">
-                    Evidence refs (coma-separados)
+                    Problema operativo
+                  </Label>
+                  <textarea
+                    className="w-full min-h-[48px] rounded-md border border-border bg-background px-2 py-1.5 text-xs"
+                    defaultValue={p.operationalProblem || ''}
+                    disabled={busy}
+                    placeholder="Qué falla hoy en operación que esta ruta debe corregir…"
+                    onBlur={(e) => {
+                      const next = e.target.value.trim();
+                      if (next !== (p.operationalProblem || '')) {
+                        void onSave({ ...p, operationalProblem: next });
+                      }
+                    }}
+                  />
+                  <Label className="text-[10px] text-muted-foreground">
+                    Contexto de autoría (roles, procesos, riesgos)
+                  </Label>
+                  <textarea
+                    className="w-full min-h-[88px] rounded-md border border-border bg-background px-2 py-1.5 text-xs"
+                    defaultValue={p.authoringContext || ''}
+                    disabled={busy}
+                    maxLength={LEARNING_CONTEXT_MAX_CHARS}
+                    placeholder="Roles objetivo, SOPs, excepciones, riesgos y criterios de transferencia…"
+                    onBlur={(e) => {
+                      const next = e.target.value.trim().slice(0, LEARNING_CONTEXT_MAX_CHARS);
+                      if (next !== (p.authoringContext || '')) {
+                        void onSave({ ...p, authoringContext: next });
+                      }
+                    }}
+                  />
+                  <Label className="text-[10px] text-muted-foreground">
+                    Referencias de evidencia / SOP (coma-separados)
                   </Label>
                   <Input
                     className="h-8 text-xs"
@@ -1046,7 +1088,7 @@ function PathsPanel({
                     }}
                   />
                   <Label className="text-[10px] text-muted-foreground">
-                    Transfer criteria (coma-separados)
+                    Criterios de transferencia (coma-separados)
                   </Label>
                   <Input
                     className="h-8 text-xs"

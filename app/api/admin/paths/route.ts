@@ -75,6 +75,19 @@ export async function POST(request: Request) {
       priority: typeof body.priority === 'number' ? body.priority : 50,
       status: body.status === 'published' || body.status === 'archived' ? body.status : 'draft',
       clientId: clientId ?? null,
+      authoringContext:
+        typeof body.authoringContext === 'string'
+          ? body.authoringContext.trim().slice(0, 12_000)
+          : body.authoringContext,
+      authoringFilePaths: Array.isArray(body.authoringFilePaths)
+        ? body.authoringFilePaths.map((s) => String(s))
+        : body.authoringFilePaths,
+      authoringExtractedText:
+        typeof body.authoringExtractedText === 'string'
+          ? body.authoringExtractedText
+          : body.authoringExtractedText,
+      classroomId: body.classroomId,
+      packagePath: body.packagePath,
     });
     return apiSuccess({ path }, body.id ? 200 : 201);
   } catch (error) {

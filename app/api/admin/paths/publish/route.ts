@@ -46,6 +46,11 @@ export async function POST(request: NextRequest) {
       status?: 'draft' | 'published' | 'archived';
       priority?: number;
       assets?: PublishAsset[];
+      operationalProblem?: string;
+      requirementPrompt?: string;
+      evidenceRefs?: string[];
+      transferCriteria?: string[];
+      authoringContext?: string;
     };
 
     let classroomId = body.classroomId?.trim();
@@ -95,22 +100,42 @@ export async function POST(request: NextRequest) {
     const summary = (body.summary || stage?.description || '').trim();
     const pathId = `classroom-${classroomId}`;
 
+    // Preserve admin-authored path metadata across republish/sync.
+    const { loadLearningPath } = await import('@/lib/server/learning-context');
+    const existing = await loadLearningPath(pathId);
+
     const path = await upsertLearningPath(user, {
       id: pathId,
       title,
       summary,
-      operationalProblem: summary,
-      evidenceRefs: [],
-      transferCriteria: [],
-      owner: 'operaciones',
-      ownerLabel: 'Operaciones',
-      requirementPrompt: summary || title,
-      tags: stage?.mpeMode ? ['mpe'] : [],
-      priority: typeof body.priority === 'number' ? body.priority : 50,
-      status: body.status ?? 'published',
+      operationalProblem:
+        (typeof body.operationalProblem === 'string' && body.operationalProblem.trim()) ||
+        existing?.operationalProblem ||
+        summary,
+      evidenceRefs: Array.isArray(body.evidenceRefs)
+        ? body.evidenceRefs
+        : (existing?.evidenceRefs ?? []),
+      transferCriteria: Array.isArray(body.transferCriteria)
+        ? body.transferCriteria
+        : (existing?.transferCriteria ?? []),
+      owner: existing?.owner || 'operaciones',
+      ownerLabel: existing?.ownerLabel || 'Operaciones',
+      requirementPrompt:
+        (typeof body.requirementPrompt === 'string' && body.requirementPrompt.trim()) ||
+        existing?.requirementPrompt ||
+        summary ||
+        title,
+      tags: stage?.mpeMode ? ['mpe'] : existing?.tags || [],
+      priority: typeof body.priority === 'number' ? body.priority : (existing?.priority ?? 50),
+      status: body.status ?? existing?.status ?? 'published',
       clientId,
       classroomId,
       packagePath: persisted.packagePath,
+      authoringContext:
+        (typeof body.authoringContext === 'string' && body.authoringContext.trim()) ||
+        existing?.authoringContext,
+      authoringFilePaths: existing?.authoringFilePaths,
+      authoringExtractedText: existing?.authoringExtractedText,
     });
 
     return apiSuccess(

@@ -75,7 +75,7 @@ export const useUserProfileStore = create<UserProfileState>()(
   ),
 );
 
-/** Effective learning context for generation / intake (prefers long field). */
+/** Effective authoring context for path generation (prefers long field). */
 export function getEffectiveLearningContext(state: UserProfileState = useUserProfileStore.getState()): string {
   return (state.learningContext || state.bio || '').trim();
 }
