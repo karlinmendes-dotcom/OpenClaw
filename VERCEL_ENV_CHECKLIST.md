@@ -30,7 +30,7 @@ Marca Production / Preview según corresponda. No subas secretos al repo.
 
 | Variable | Notas | ¿Obligatoria? |
 |----------|-------|---------------|
-| `NEXT_PUBLIC_APP_URL` | URL canónica prod, p.ej. `https://tu-app.vercel.app` | Sí (emails) |
+| `NEXT_PUBLIC_APP_URL` | URL canónica prod, p.ej. `https://ariadna-lake.vercel.app` | Sí (emails) |
 | `APP_URL` | misma URL si prefieres solo server-side | No |
 
 ## 4. Twilio Email (secretas)

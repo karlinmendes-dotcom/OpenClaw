@@ -123,6 +123,33 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
   };
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** Canonical public site URL for links in transactional email. */
+export function resolveAppUrl(explicit?: string | null): string {
+  const candidates = [
+    explicit,
+    process.env.NEXT_PUBLIC_APP_URL,
+    process.env.APP_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : null,
+  ];
+  for (const raw of candidates) {
+    const value = raw?.trim().replace(/\/$/, '');
+    if (!value) continue;
+    if (value.startsWith('http://') || value.startsWith('https://')) return value;
+    return `https://${value}`;
+  }
+  return 'https://ariadna-lake.vercel.app';
+}
+
 /** Welcome / credentials email when an admin creates a user. Best-effort. */
 export async function sendUserWelcomeEmail(input: {
   email: string;
@@ -136,11 +163,8 @@ export async function sendUserWelcomeEmail(input: {
     return null;
   }
 
-  const appUrl =
-    input.appUrl?.replace(/\/$/, '') ||
-    process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, '') ||
-    process.env.APP_URL?.replace(/\/$/, '') ||
-    'https://ariadna.augexp.com';
+  const appUrl = resolveAppUrl(input.appUrl);
+  const loginUrl = `${appUrl}/login`;
   const name = input.displayName?.trim() || input.email.split('@')[0];
 
   const text = [
@@ -151,7 +175,7 @@ export async function sendUserWelcomeEmail(input: {
     `Correo: ${input.email}`,
     `Contraseña temporal: ${input.password}`,
     '',
-    `Inicia sesión en: ${appUrl}/login`,
+    `Inicia sesión en: ${loginUrl}`,
     '',
     'Te recomendamos cambiar la contraseña después del primer acceso.',
   ].join('\n');
@@ -164,7 +188,7 @@ export async function sendUserWelcomeEmail(input: {
       <li>Correo: ${escapeHtml(input.email)}</li>
       <li>Contraseña temporal: <code>${escapeHtml(input.password)}</code></li>
     </ul>
-    <p><a href="${escapeHtml(appUrl)}/login">Iniciar sesión</a></p>
+    <p><a href="${escapeHtml(loginUrl)}">Iniciar sesión</a></p>
     <p style="color:#666;font-size:13px">Te recomendamos cambiar la contraseña después del primer acceso.</p>
   `;
 
@@ -176,10 +200,3 @@ export async function sendUserWelcomeEmail(input: {
   });
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}

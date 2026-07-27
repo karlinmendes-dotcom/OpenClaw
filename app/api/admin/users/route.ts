@@ -7,10 +7,21 @@ import { createUserAccount, listAllUsers, listUsersForClient } from '@/lib/fireb
 import type { UserRole } from '@/lib/firebase/types';
 import { USER_ROLES } from '@/lib/firebase/types';
 import { createLogger } from '@/lib/logger';
-import { sendUserWelcomeEmail } from '@/lib/server/email';
+import { resolveAppUrl, sendUserWelcomeEmail } from '@/lib/server/email';
 
 const log = createLogger('ApiUsers');
 export const runtime = 'nodejs';
+
+function appUrlFromRequest(request: Request): string {
+  const host = request.headers.get('x-forwarded-host') || request.headers.get('host');
+  const proto = request.headers.get('x-forwarded-proto') || 'https';
+  if (!host) return resolveAppUrl();
+  // Ephemeral Vercel preview hosts should not appear in invite emails.
+  const isEphemeralPreview =
+    /\.vercel\.app$/i.test(host) && !/^ariadna-lake\.vercel\.app$/i.test(host);
+  if (isEphemeralPreview) return resolveAppUrl();
+  return resolveAppUrl(`${proto}://${host}`);
+}
 
 export async function GET(request: Request) {
   try {
@@ -73,6 +84,7 @@ export async function POST(request: Request) {
         displayName: user.displayName,
         password: body.password,
         role: user.role,
+        appUrl: appUrlFromRequest(request),
       });
     } catch (mailError) {
       log.error('Welcome email failed (user was still created)', mailError);
