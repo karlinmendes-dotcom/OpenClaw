@@ -6,8 +6,14 @@ import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import type { AgentTurnSummary, WhiteboardActionRecord } from '@/lib/orchestration/types';
 import type { StatelessChatRequest, StatelessEvent } from '@/lib/types/chat';
 import type { ThinkingConfig } from '@/lib/types/provider';
+import type { ChildRuntimeMode } from './child-runtime';
 import { buildDirectorPrompt, buildUserPrompt, toHistoryMessages } from './prompts';
 import { createDirectorCompactionRuntime } from './director-compaction';
+import {
+  attachDirectorToolExecutionGate,
+  createDirectorToolExecutionGate,
+  guardDirectorToolsWithExecutionGate,
+} from './director-execution-gate';
 import type { DirectorToolTraceEntry, SendEvent } from './types';
 import { buildCallAgentTool } from './tools/call-agent';
 import { buildCloseSessionTool } from './tools/close-session';
@@ -18,6 +24,7 @@ import {
   type DirectorSceneEvidencePacket,
 } from './tools/read-scene';
 import {
+  buildChildWebSearchTool,
   buildDirectorWebSearchTool,
   type DirectorWebEvidencePacket,
   type DirectorWebEvidenceMetadata,
@@ -42,6 +49,19 @@ function formatSceneEvidenceForDelegation(evidence: DirectorSceneEvidencePacket[
   return evidence.map((packet) => packet.content).join('\n\n');
 }
 
+export type PiWebSearchMode = 'disabled' | 'director' | 'hybrid';
+
+export function resolvePiWebSearchMode(opts: {
+  childRuntimeMode: ChildRuntimeMode;
+  enableWebSearch?: boolean;
+  enableNativeChildWebSearch?: boolean;
+}): PiWebSearchMode {
+  if (opts.enableWebSearch !== true) return 'disabled';
+  if (opts.childRuntimeMode === 'native' && opts.enableNativeChildWebSearch === true)
+    return 'hybrid';
+  return 'director';
+}
+
 export async function runPiDirectorLoop(opts: {
   body: StatelessChatRequest;
   agentConfigs: AgentConfig[];
@@ -55,21 +75,37 @@ export async function runPiDirectorLoop(opts: {
   maxAgentTurns: number;
   maxActionsPerAgent: number;
   enableWhiteboardTools: boolean;
+  childRuntimeMode: ChildRuntimeMode;
   enableWebSearch?: boolean;
+  enableNativeChildWebSearch?: boolean;
+  enableNativeChildWhiteboard?: boolean;
 }): Promise<void> {
+  // OPENMAIC_ENABLE_PI_WEB_SEARCH remains the network capability master switch.
+  // Runtime mode is fixed by server configuration; the Child search flag only
+  // registers web_search inside an already-selected Native runtime.
+  const webSearchMode = resolvePiWebSearchMode({
+    childRuntimeMode: opts.childRuntimeMode,
+    enableWebSearch: opts.enableWebSearch,
+    enableNativeChildWebSearch: opts.enableNativeChildWebSearch,
+  });
+  const nativeChildWebSearchEnabled = webSearchMode === 'hybrid';
+  const directorWebSearchEnabled = webSearchMode === 'director' || webSearchMode === 'hybrid';
   let totalAgents = 0;
   let totalActions = 0;
   let agentHadContent = false;
   let userCued = false;
   let sessionClosed = false;
   let endReason: string | undefined;
-  let directorToolCalls = 0;
   const pendingSceneEvidence = new Map<string, DirectorSceneEvidencePacket>();
   let latestWebEvidence: DirectorWebEvidencePacket | undefined;
   const directorToolTrace: DirectorToolTraceEntry[] = [];
   const maxDirectorToolCalls = Math.max(opts.maxAgentTurns * 3, opts.maxAgentTurns + 3);
   const piAgentResponses: AgentTurnSummary[] = [];
   const piWhiteboardLedger: WhiteboardActionRecord[] = [];
+  const directorToolExecutionGate = createDirectorToolExecutionGate({
+    maxToolCalls: maxDirectorToolCalls,
+    isTerminalReached: () => userCued || sessionClosed,
+  });
   const getAgentTurnCount = (): number => piAgentResponses.length;
   const isTeachingSubstantiveTurn = (summary: AgentTurnSummary): boolean => {
     const agent = opts.agentConfigs.find((candidate) => candidate.id === summary.agentId);
@@ -114,14 +150,14 @@ export async function runPiDirectorLoop(opts: {
     maxOutputTokens: opts.maxOutputTokens,
   });
 
-  const tools: AgentTool[] = [
+  const unguardedTools: AgentTool[] = [
     buildReadSceneTool({
       body: opts.body,
       onEvidence: (evidence) => {
         pendingSceneEvidence.set(evidence.details.sceneId, evidence);
       },
     }),
-    ...(opts.enableWebSearch
+    ...(directorWebSearchEnabled
       ? [
           buildDirectorWebSearchTool({
             stageId: opts.body.storeState.stage?.id,
@@ -162,6 +198,15 @@ export async function runPiDirectorLoop(opts: {
       getWhiteboardLedger: () => piWhiteboardLedger,
       maxActionsPerAgent: opts.maxActionsPerAgent,
       enableWhiteboardTools: opts.enableWhiteboardTools,
+      childRuntimeMode: opts.childRuntimeMode,
+      enableNativeChildWebSearch: nativeChildWebSearchEnabled,
+      enableNativeChildWhiteboard: opts.enableNativeChildWhiteboard,
+      createNativeChildWebSearchTool: nativeChildWebSearchEnabled
+        ? () =>
+            buildChildWebSearchTool({
+              stageId: opts.body.storeState.stage?.id,
+            })
+        : undefined,
       isUserCued: () => userCued,
       isSessionClosed: () => sessionClosed,
       takeSceneEvidence: () => {
@@ -210,11 +255,13 @@ export async function runPiDirectorLoop(opts: {
       isSessionClosed: () => sessionClosed,
     }),
   ];
+  const tools = guardDirectorToolsWithExecutionGate(unguardedTools, directorToolExecutionGate);
 
   const director = buildAgent({
     streamFn,
     systemPrompt: buildDirectorPrompt(opts.body, opts.agentConfigs, opts.maxAgentTurns, {
-      enableWebSearch: opts.enableWebSearch,
+      enableWebSearch: directorWebSearchEnabled,
+      enableChildWebSearch: nativeChildWebSearchEnabled,
     }),
     tools,
     allowedToolNames: new Set(tools.map((tool) => tool.name)),
@@ -222,13 +269,28 @@ export async function runPiDirectorLoop(opts: {
     transformContext: compactionRuntime.transformContext,
     convertToLlm,
     afterToolCall: (context) => {
-      directorToolCalls += 1;
+      const directorToolCalls = directorToolExecutionGate.getAttemptCount();
       const evidenceStatus =
         context.toolCall.name === 'read_scene' || context.toolCall.name === 'web_search'
           ? (context.result.details as { status?: string } | undefined)?.status
           : undefined;
       const evidenceError = evidenceStatus !== undefined && evidenceStatus !== 'ok';
-      const isError = context.isError || evidenceError;
+      const nativeChildStatus =
+        context.toolCall.name === 'call_agent'
+          ? (context.result.details as { nativeChildRun?: { status?: string } } | undefined)
+              ?.nativeChildRun?.status
+          : undefined;
+      const nativeChildError = nativeChildStatus !== undefined && nativeChildStatus !== 'completed';
+      const directorExecutionBlocked =
+        (
+          context.result.details as
+            | {
+                directorExecutionGuard?: boolean;
+              }
+            | undefined
+        )?.directorExecutionGuard === true;
+      const isError =
+        context.isError || evidenceError || nativeChildError || directorExecutionBlocked;
       const resultPreview = context.result.content
         .map((content) => (content.type === 'text' ? content.text : '[image]'))
         .join('\n')
@@ -241,19 +303,27 @@ export async function runPiDirectorLoop(opts: {
         resultPreview,
         details: context.result.details,
       });
-      const terminate = sessionClosed || userCued || directorToolCalls >= maxDirectorToolCalls;
-      if (!terminate && !evidenceError) return undefined;
+      const directorBudgetExhausted = directorToolCalls >= maxDirectorToolCalls;
+      const terminate = sessionClosed || userCued || directorBudgetExhausted;
+      if (!terminate && !evidenceError && !nativeChildError && !directorExecutionBlocked) {
+        return undefined;
+      }
       return {
         ...(terminate ? { terminate: true } : {}),
-        ...(evidenceError ? { isError: true } : {}),
+        ...(evidenceError || nativeChildError || directorExecutionBlocked ? { isError: true } : {}),
       };
     },
   });
+  const unsubscribeDirectorToolExecutionGate = attachDirectorToolExecutionGate(
+    director,
+    directorToolExecutionGate,
+  );
 
   try {
     await director.prompt(buildUserPrompt(opts.body));
     await director.waitForIdle();
   } finally {
+    unsubscribeDirectorToolExecutionGate();
     compactionRuntime.dispose();
   }
 
@@ -273,6 +343,7 @@ export async function runPiDirectorLoop(opts: {
       sessionClosed,
       endReason,
       directorCompaction: compactionRuntime.getTrace(),
+      directorToolAttemptCount: directorToolExecutionGate.getAttemptCount(),
       directorToolTrace,
       directorState: {
         turnCount: getAgentTurnCount(),

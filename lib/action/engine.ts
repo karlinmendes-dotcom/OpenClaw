@@ -15,6 +15,7 @@ import { useCanvasStore } from '@/lib/store/canvas';
 import { useWhiteboardHistoryStore } from '@/lib/store/whiteboard-history';
 import { useMediaGenerationStore, isMediaPlaceholder } from '@/lib/store/media-generation';
 import type { AudioPlayer } from '@/lib/utils/audio-player';
+import type { CodeLine } from '@openmaic/dsl';
 import type {
   Action,
   SpotlightAction,
@@ -35,7 +36,7 @@ import type {
   WidgetAnnotationAction,
   WidgetRevealAction,
 } from '@/lib/types/action';
-import type { CodeLine } from '@openmaic/dsl';
+import { createWhiteboardLatexElement, renderLegacyWhiteboardLatexHtml } from './whiteboard-latex';
 import {
   EFFECT_AUTO_CLEAR_MS,
   MAX_VIDEO_WAIT_MS,
@@ -48,18 +49,14 @@ import {
   wbDrawCodeMs,
   wbClearMs,
 } from '@/lib/choreography';
-import katex from 'katex';
 import { createLogger } from '@/lib/logger';
+import { createWhiteboardChartElement } from './whiteboard-charts';
+import { createWhiteboardCodeElement } from './whiteboard-code';
+import { createWhiteboardLineElement } from './whiteboard-lines';
+import { resolveLegacyWhiteboardShapePath } from './whiteboard-shapes';
+import { createWhiteboardTableElement } from './whiteboard-tables';
 
 const log = createLogger('ActionEngine');
-
-// ==================== SVG Paths for Shapes ====================
-
-const SHAPE_PATHS: Record<string, string> = {
-  rectangle: 'M 0 0 L 1000 0 L 1000 1000 L 0 1000 Z',
-  circle: 'M 500 0 A 500 500 0 1 1 499 0 Z',
-  triangle: 'M 500 0 L 1000 1000 L 0 1000 Z',
-};
 
 // ==================== Helpers ====================
 
@@ -107,14 +104,6 @@ function getLikelyLatexMath(content: string): string | null {
 
   const commandCharacters = commands.reduce((total, command) => total + command.length, 0);
   return commandCharacters / trimmed.length >= 0.15 ? trimmed : null;
-}
-
-/** Convert raw code string to CodeLine array with unique IDs */
-function codeToLines(code: string): CodeLine[] {
-  return code.split('\n').map((content, i) => ({
-    id: `L${i + 1}`,
-    content,
-  }));
 }
 
 let lineIdCounter = 0;
@@ -505,7 +494,7 @@ export class ActionEngine {
         id: action.elementId || '',
         type: 'shape',
         viewBox: [1000, 1000] as [number, number],
-        path: SHAPE_PATHS[action.shape] ?? SHAPE_PATHS.rectangle,
+        path: resolveLegacyWhiteboardShapePath(action.shape),
         left: action.x,
         top: action.y,
         width: action.width,
@@ -532,19 +521,16 @@ export class ActionEngine {
     if (!wb.success || !wb.data) return;
 
     this.stageAPI.whiteboard.addElement(
-      {
+      createWhiteboardChartElement({
         id: action.elementId || '',
-        type: 'chart',
-        left: action.x,
-        top: action.y,
+        chartType: action.chartType,
+        x: action.x,
+        y: action.y,
         width: action.width,
         height: action.height,
-        rotate: 0,
-        chartType: action.chartType,
         data: action.data,
-        themeColors: action.themeColors ?? ['#5b9bd5', '#ed7d31', '#a5a5a5', '#ffc000', '#4472c4'],
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      } as any,
+        themeColors: action.themeColors,
+      }),
       wb.data.id,
     );
 
@@ -559,27 +545,19 @@ export class ActionEngine {
     if (!wb.success || !wb.data) return;
 
     try {
-      const html = katex.renderToString(action.latex, {
-        throwOnError: false,
-        displayMode: true,
-        output: 'html',
-      });
+      const html = renderLegacyWhiteboardLatexHtml(action.latex);
 
       this.stageAPI.whiteboard.addElement(
-        {
+        createWhiteboardLatexElement({
           id: action.elementId || '',
-          type: 'latex',
-          left: action.x,
-          top: action.y,
-          width: action.width ?? 400,
-          height: action.height ?? 80,
-          rotate: 0,
+          x: action.x,
+          y: action.y,
+          width: action.width,
+          height: action.height,
           latex: action.latex,
           html,
-          color: action.color ?? '#000000',
-          fixedRatio: true,
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } as any,
+          color: action.color,
+        }),
         wb.data.id,
       );
     } catch (err) {
@@ -597,54 +575,18 @@ export class ActionEngine {
     const wb = this.stageAPI.whiteboard.get();
     if (!wb.success || !wb.data) return;
 
-    const rows = action.data.length;
-    const cols = rows > 0 ? action.data[0].length : 0;
-    if (rows === 0 || cols === 0) return;
-
-    // Build colWidths: equal distribution
-    const colWidths = Array(cols).fill(1 / cols);
-
-    // Build TableCell[][] from string[][]
-    let cellId = 0;
-    const tableData = action.data.map((row) =>
-      row.map((text) => ({
-        id: `cell_${cellId++}`,
-        colspan: 1,
-        rowspan: 1,
-        text,
-      })),
-    );
-
-    this.stageAPI.whiteboard.addElement(
-      {
-        id: action.elementId || '',
-        type: 'table',
-        left: action.x,
-        top: action.y,
-        width: action.width,
-        height: action.height,
-        rotate: 0,
-        colWidths,
-        cellMinHeight: 36,
-        data: tableData,
-        outline: action.outline ?? {
-          width: 2,
-          style: 'solid',
-          color: '#eeece1',
-        },
-        theme: action.theme
-          ? {
-              color: action.theme.color,
-              rowHeader: true,
-              rowFooter: false,
-              colHeader: false,
-              colFooter: false,
-            }
-          : undefined,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      } as any,
-      wb.data.id,
-    );
+    const element = createWhiteboardTableElement({
+      id: action.elementId || '',
+      x: action.x,
+      y: action.y,
+      width: action.width,
+      height: action.height,
+      data: action.data,
+      outline: action.outline,
+      theme: action.theme,
+    });
+    if (!element) return;
+    this.stageAPI.whiteboard.addElement(element, wb.data.id);
 
     if (!options.silent) await delay(WB_DRAW_MS);
   }
@@ -656,28 +598,18 @@ export class ActionEngine {
     const wb = this.stageAPI.whiteboard.get();
     if (!wb.success || !wb.data) return;
 
-    // Calculate bounding box — left/top is the minimum of start/end coordinates
-    const left = Math.min(action.startX, action.endX);
-    const top = Math.min(action.startY, action.endY);
-
-    // Convert absolute coordinates to relative coordinates (relative to left/top)
-    const start: [number, number] = [action.startX - left, action.startY - top];
-    const end: [number, number] = [action.endX - left, action.endY - top];
-
     this.stageAPI.whiteboard.addElement(
-      {
+      createWhiteboardLineElement({
         id: action.elementId || '',
-        type: 'line',
-        left,
-        top,
-        width: action.width ?? 2,
-        start,
-        end,
-        style: action.style ?? 'solid',
-        color: action.color ?? '#333333',
-        points: action.points ?? ['', ''],
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      } as any,
+        startX: action.startX,
+        startY: action.startY,
+        endX: action.endX,
+        endY: action.endY,
+        color: action.color,
+        width: action.width,
+        style: action.style,
+        points: action.points,
+      }),
       wb.data.id,
     );
 
@@ -694,36 +626,24 @@ export class ActionEngine {
     const wb = this.stageAPI.whiteboard.get();
     if (!wb.success || !wb.data) return;
 
-    const lines = codeToLines(action.code);
     const suppliedLineIds = (action as WbDrawCodeAction & { lineIds?: string[] }).lineIds;
-    if (suppliedLineIds?.length === lines.length) {
-      lines.forEach((line, index) => {
-        line.id = suppliedLineIds[index];
-      });
-    }
+    const element = createWhiteboardCodeElement({
+      id: action.elementId || '',
+      language: action.language,
+      code: action.code,
+      lineIds: suppliedLineIds,
+      x: action.x,
+      y: action.y,
+      width: action.width,
+      height: action.height,
+      fileName: action.fileName,
+    });
 
-    this.stageAPI.whiteboard.addElement(
-      {
-        id: action.elementId || '',
-        type: 'code',
-        language: action.language,
-        lines,
-        fileName: action.fileName,
-        showLineNumbers: true,
-        fontSize: 14,
-        left: action.x,
-        top: action.y,
-        width: action.width ?? 500,
-        height: action.height ?? 300,
-        rotate: 0,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      } as any,
-      wb.data.id,
-    );
+    this.stageAPI.whiteboard.addElement(element, wb.data.id);
 
     if (!options.silent) {
       // Wait for typing animation (base 800ms + 50ms/line, capped at 3s)
-      const animMs = wbDrawCodeMs(lines.length);
+      const animMs = wbDrawCodeMs(element.lines.length);
       await delay(animMs);
     }
   }

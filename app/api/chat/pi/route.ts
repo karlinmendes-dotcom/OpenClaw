@@ -7,7 +7,13 @@
 
 import { NextRequest } from 'next/server';
 import { isProviderKeyRequired } from '@/lib/ai/providers';
-import { isPiChatEnabled, isPiWebSearchEnabled } from '@/lib/config/feature-flags';
+import {
+  isPiChatEnabled,
+  isPiNativeChildRuntimeEnabled,
+  isPiNativeChildWebSearchEnabled,
+  isPiNativeChildWhiteboardEnabled,
+  isPiWebSearchEnabled,
+} from '@/lib/config/feature-flags';
 import { createLogger } from '@/lib/logger';
 import {
   getPiMaxActionsPerAgent,
@@ -15,6 +21,7 @@ import {
   resolveAgentConfigs,
 } from '@/lib/chat/pi/config';
 import { runPiDirectorLoop } from '@/lib/chat/pi/director-loop';
+import type { ChildRuntimeMode } from '@/lib/chat/pi/child-runtime';
 import type { SendEvent } from '@/lib/chat/pi/types';
 import { resolveModel } from '@/lib/server/resolve-model';
 import { apiError } from '@/lib/server/api-response';
@@ -103,7 +110,6 @@ export async function POST(req: NextRequest) {
         `No valid classroom agents found for config.agentIds: ${body.config.agentIds.join(', ')}`,
       );
     }
-
     const signal = req.signal;
     const abortController = new AbortController();
     signal.addEventListener('abort', () => abortController.abort(), { once: true });
@@ -123,6 +129,9 @@ export async function POST(req: NextRequest) {
     const maxAgentTurns = getPiMaxAgentTurns(body);
     const maxActionsPerAgent = getPiMaxActionsPerAgent(body);
     const enableWhiteboardTools = body.config.piEnableWhiteboardTools === true;
+    const childRuntimeMode: ChildRuntimeMode = isPiNativeChildRuntimeEnabled()
+      ? 'native'
+      : 'legacy';
 
     log.info(
       `Pi request agents=${body.config.agentIds.join(', ')} messages=${body.messages.length} maxAgentTurns=${maxAgentTurns}`,
@@ -158,7 +167,10 @@ export async function POST(req: NextRequest) {
           maxAgentTurns,
           maxActionsPerAgent,
           enableWhiteboardTools,
+          childRuntimeMode,
           enableWebSearch: isPiWebSearchEnabled(),
+          enableNativeChildWebSearch: isPiNativeChildWebSearchEnabled(),
+          enableNativeChildWhiteboard: isPiNativeChildWhiteboardEnabled(),
         });
 
         if (signal.aborted) {

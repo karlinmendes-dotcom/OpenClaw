@@ -2046,4 +2046,55 @@ describe('Pi call_agent JSON action output', () => {
     expect(onAgentDone).toHaveBeenCalledTimes(1);
     expect(r1.details.skipped).toBeFalsy();
   });
+
+  it('does not trust partial child output when Pi finishes with an error stop reason', async () => {
+    const partialSpeech = JSON.stringify([
+      { type: 'text', content: '这是一段失败前已经流出的部分回答。' },
+    ]);
+    let handler: ((event: unknown) => unknown) | null = null;
+    mocks.buildAgent.mockReturnValue({
+      subscribe: (nextHandler: (event: unknown) => unknown) => {
+        handler = nextHandler;
+        return () => {};
+      },
+      prompt: async () => {},
+      waitForIdle: async () => {
+        await handler?.({
+          type: 'message_update',
+          assistantMessageEvent: { type: 'text_delta', delta: partialSpeech },
+        });
+      },
+      state: {
+        messages: [
+          {
+            role: 'assistant',
+            content: [{ type: 'text', text: partialSpeech }],
+            stopReason: 'error',
+            errorMessage: 'provider stream failed after partial output',
+          },
+        ],
+      },
+    });
+    const { buildCallAgentTool } = await import('@/lib/chat/pi/tools/call-agent');
+    const events: StatelessEvent[] = [];
+    const tool = buildCallAgentTool(baseToolOpts(events));
+
+    await tool.execute('partial-then-error', {
+      agentId: teacher.id,
+      instruction: 'Explain the concept.',
+    });
+    await tool.execute('partial-then-error-again', {
+      agentId: teacher.id,
+      instruction: 'Try the explanation again.',
+    });
+    const blocked = await tool.execute('after-error-cap', {
+      agentId: teacher.id,
+      instruction: 'This call should be skipped.',
+    });
+
+    expect(blocked.details).toMatchObject({
+      skipped: true,
+      reason: 'consecutive_empty_turns',
+    });
+  });
 });

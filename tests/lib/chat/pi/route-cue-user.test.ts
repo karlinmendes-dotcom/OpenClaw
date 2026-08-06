@@ -3,7 +3,9 @@ import type { NextRequest } from 'next/server';
 import { convertToLlm } from '@earendil-works/pi-agent-core';
 
 const PI_CHAT_FLAG = 'NEXT_PUBLIC_PI_CHAT_ENABLED';
+const NATIVE_CHILD_RUNTIME_FLAG = 'OPENMAIC_ENABLE_PI_NATIVE_CHILD_RUNTIME';
 let originalPiChatFlag: string | undefined;
+let originalNativeChildRuntimeFlag: string | undefined;
 
 type MockTool = {
   name: string;
@@ -157,12 +159,23 @@ function mockDirectorWithAgentTurn(opts: { explicitlyCueUser: boolean; closeAfte
           const callAgent = agentOpts.tools.find((tool) => tool.name === 'call_agent');
           const cueUser = agentOpts.tools.find((tool) => tool.name === 'cue_user');
           const closeSession = agentOpts.tools.find((tool) => tool.name === 'close_session');
-          await callAgent?.execute('call-1', {
+          const callAgentArgs = {
             agentId: 'default-1',
             instruction: 'Give one concise answer.',
-          });
+          };
+          const callAgentResult = await callAgent?.execute('call-1', callAgentArgs);
+          if (callAgent && callAgentResult) {
+            await agentOpts.afterToolCall?.({
+              toolCall: { name: callAgent.name },
+              args: callAgentArgs,
+              result: callAgentResult,
+              isError: false,
+            });
+          }
           if (opts.explicitlyCueUser) {
-            await cueUser?.execute('cue-1', { prompt: 'Any follow-up?' });
+            await cueUser?.execute('cue-1', {
+              prompt: 'Any follow-up?',
+            });
           }
           if (opts.closeAfterCue) {
             await closeSession?.execute('close-1', { endReason: 'user_done' });
@@ -187,6 +200,74 @@ function mockDirectorWithAgentTurn(opts: { explicitlyCueUser: boolean; closeAfte
         ],
       },
     };
+  });
+}
+
+function mockDirectorWithNativeAgentTurn(captured: { nativeChildBuilds: number }) {
+  mocks.buildAgent.mockImplementation((agentOpts: MockAgentOptions) => {
+    const isDirector = agentOpts.tools.some((tool) => tool.name === 'cue_user');
+    if (isDirector) {
+      return {
+        prompt: async () => {
+          const callAgent = agentOpts.tools.find((tool) => tool.name === 'call_agent');
+          const callAgentArgs = {
+            agentId: 'default-1',
+            instruction: 'Give one concise Native answer.',
+          };
+          const callAgentResult = await callAgent?.execute('native-call-1', callAgentArgs);
+          if (callAgent && callAgentResult) {
+            await agentOpts.afterToolCall?.({
+              toolCall: { name: callAgent.name },
+              args: callAgentArgs,
+              result: callAgentResult,
+              isError: false,
+            });
+          }
+        },
+        waitForIdle: async () => {},
+        subscribe: () => () => {},
+        state: { messages: [] },
+      };
+    }
+
+    if (agentOpts.afterToolCall) {
+      captured.nativeChildBuilds += 1;
+      return {
+        subscribe: () => () => {},
+        prompt: async () => {},
+        waitForIdle: async () => {},
+        abort: () => {},
+        state: {
+          messages: [
+            {
+              role: 'assistant',
+              content: [{ type: 'text', text: 'Native roofs answer.' }],
+              api: 'test',
+              provider: 'test',
+              model: 'deterministic',
+              usage: {
+                input: 1,
+                output: 1,
+                cacheRead: 0,
+                cacheWrite: 0,
+                totalTokens: 2,
+                cost: {
+                  input: 0,
+                  output: 0,
+                  cacheRead: 0,
+                  cacheWrite: 0,
+                  total: 0,
+                },
+              },
+              stopReason: 'stop',
+              timestamp: 1,
+            },
+          ],
+        },
+      };
+    }
+
+    throw new Error('Legacy Child was built while Native runtime mode was selected.');
   });
 }
 
@@ -222,7 +303,9 @@ function mockDirectorWebEvidenceLifecycle(captured: {
               instruction: 'State that the second fact lacks evidence.',
             })) as Record<string, unknown>,
           );
-          await cueUser?.execute('cue-1', { prompt: 'Any follow-up?' });
+          await cueUser?.execute('cue-1', {
+            prompt: 'Any follow-up?',
+          });
         },
         waitForIdle: async () => {},
         subscribe: () => () => {},
@@ -274,7 +357,9 @@ function mockDirectorWebEvidenceChildFailure(captured: {
               instruction: 'Recover without reusing evidence from the failed child.',
             })) as Record<string, unknown>,
           );
-          await cueUser?.execute('cue-1', { prompt: 'Any follow-up?' });
+          await cueUser?.execute('cue-1', {
+            prompt: 'Any follow-up?',
+          });
         },
         waitForIdle: async () => {},
         subscribe: () => () => {},
@@ -333,7 +418,9 @@ function mockDirectorReadSceneDelegation(captured: {
               instruction: 'Add a clarification without reusing prior scene evidence.',
             })) as Record<string, unknown>,
           );
-          await cueUser?.execute('cue-1', { prompt: 'Any follow-up?' });
+          await cueUser?.execute('cue-1', {
+            prompt: 'Any follow-up?',
+          });
         },
         waitForIdle: async () => {},
         subscribe: () => () => {},
@@ -372,7 +459,9 @@ function mockDirectorWithWhiteboardTeacherTurn(actionJson: string) {
             agentId: 'default-1',
             instruction: 'Draw the key point on the whiteboard.',
           });
-          await cueUser?.execute('cue-1', { prompt: 'Any follow-up?' });
+          await cueUser?.execute('cue-1', {
+            prompt: 'Any follow-up?',
+          });
         },
         waitForIdle: async () => {},
         subscribe: () => () => {},
@@ -415,7 +504,9 @@ function mockDirectorWithTwoTeacherTurns() {
             agentId: 'default-1',
             instruction: 'This second normal turn should be skipped locally.',
           });
-          await cueUser?.execute('cue-1', { prompt: 'Any follow-up?' });
+          await cueUser?.execute('cue-1', {
+            prompt: 'Any follow-up?',
+          });
         },
         waitForIdle: async () => {},
         subscribe: () => () => {},
@@ -456,7 +547,9 @@ function mockDirectorWithAgentThenCue(opts: {
             agentId: opts.agentId,
             instruction: 'Give one concise answer.',
           });
-          await cueUser?.execute('cue-1', { prompt: opts.cuePrompt ?? 'Any follow-up?' });
+          await cueUser?.execute('cue-1', {
+            prompt: opts.cuePrompt ?? 'Any follow-up?',
+          });
         },
         waitForIdle: async () => {},
         subscribe: () => () => {},
@@ -500,6 +593,41 @@ function mockDirectorCloseSessionWithoutTeacherTurn() {
       subscribe: () => () => {},
       prompt: async () => {},
       waitForIdle: async () => {},
+      state: { messages: [] },
+    };
+  });
+}
+
+function mockDirectorWithoutTerminalOrAgentCall() {
+  mocks.buildAgent.mockReturnValue({
+    prompt: async () => {},
+    waitForIdle: async () => {},
+    subscribe: () => () => {},
+    state: { messages: [] },
+  });
+}
+
+function mockDirectorWithEmptyChildThenStop() {
+  mocks.buildAgent.mockImplementation((agentOpts: MockAgentOptions) => {
+    const isDirector = agentOpts.tools.some((tool) => tool.name === 'cue_user');
+    if (isDirector) {
+      return {
+        prompt: async () => {
+          const callAgent = agentOpts.tools.find((tool) => tool.name === 'call_agent');
+          await callAgent?.execute('empty-child', {
+            agentId: 'default-1',
+            instruction: 'Give a concise answer.',
+          });
+        },
+        waitForIdle: async () => {},
+        subscribe: () => () => {},
+        state: { messages: [] },
+      };
+    }
+    return {
+      prompt: async () => {},
+      waitForIdle: async () => {},
+      subscribe: () => () => {},
       state: { messages: [] },
     };
   });
@@ -564,7 +692,9 @@ function mockDirectorWithFailedSceneRead() {
 describe('POST /api/chat/pi cue_user', () => {
   beforeEach(() => {
     originalPiChatFlag = process.env[PI_CHAT_FLAG];
+    originalNativeChildRuntimeFlag = process.env[NATIVE_CHILD_RUNTIME_FLAG];
     process.env[PI_CHAT_FLAG] = 'true';
+    delete process.env[NATIVE_CHILD_RUNTIME_FLAG];
     vi.resetModules();
     mocks.resolveModel.mockReset();
     mocks.buildAgent.mockReset();
@@ -587,6 +717,11 @@ describe('POST /api/chat/pi cue_user', () => {
     } else {
       process.env[PI_CHAT_FLAG] = originalPiChatFlag;
     }
+    if (originalNativeChildRuntimeFlag === undefined) {
+      delete process.env[NATIVE_CHILD_RUNTIME_FLAG];
+    } else {
+      process.env[NATIVE_CHILD_RUNTIME_FLAG] = originalNativeChildRuntimeFlag;
+    }
   });
 
   it('wires Pi standard message conversion only into the Director agent', async () => {
@@ -594,7 +729,7 @@ describe('POST /api/chat/pi cue_user', () => {
 
     const { POST } = await import('@/app/api/chat/pi/route');
     const response = await POST(makeRequest(makeBody()));
-    await readSseEvents(response);
+    const events = await readSseEvents(response);
 
     const agentOptions = mocks.buildAgent.mock.calls.map(
       ([options]) => options as MockAgentOptions,
@@ -607,6 +742,54 @@ describe('POST /api/chat/pi cue_user', () => {
     expect(response.status).toBe(200);
     expect(directorOptions?.convertToLlm).toBe(convertToLlm);
     expect(childOptions.every((options) => options.convertToLlm === undefined)).toBe(true);
+    const doneEvent = events.find((event) => event.type === 'done');
+    expect(doneEvent?.data.directorToolTrace).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          toolName: 'call_agent',
+          details: expect.objectContaining({
+            runtimeMode: 'legacy',
+            availableToolNames: [],
+          }),
+        }),
+      ]),
+    );
+  });
+
+  it('routes the server Native flag through call_agent and records Native mode in Director trace', async () => {
+    process.env[NATIVE_CHILD_RUNTIME_FLAG] = 'true';
+    const captured = { nativeChildBuilds: 0 };
+    mockDirectorWithNativeAgentTurn(captured);
+
+    const { POST } = await import('@/app/api/chat/pi/route');
+    const response = await POST(makeRequest(makeBody()));
+    const events = await readSseEvents(response);
+    const doneEvent = events.find((event) => event.type === 'done');
+    const streamSources = mocks.createCallLlmStreamFn.mock.calls.map(
+      ([options]) => (options as { source?: string }).source,
+    );
+
+    expect(response.status).toBe(200);
+    expect(captured.nativeChildBuilds).toBe(1);
+    expect(streamSources).toContain('pi-chat-native-child');
+    expect(streamSources).not.toContain('pi-chat-child');
+    expect(doneEvent?.data.directorToolTrace).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          toolName: 'call_agent',
+          isError: false,
+          details: expect.objectContaining({
+            runtimeMode: 'native',
+            text: 'Native roofs answer.',
+            availableToolNames: [],
+            unavailableAllowedToolNames: [],
+            nativeChildRun: expect.objectContaining({
+              status: 'completed',
+            }),
+          }),
+        }),
+      ]),
+    );
   });
 
   it('does not expose web_search when the server feature flag is disabled', async () => {
@@ -883,7 +1066,7 @@ describe('POST /api/chat/pi cue_user', () => {
     expect(doneEvent?.data.cueUserReceived).toBe(true);
   });
 
-  it('falls back to cue_user after a student-only turn', async () => {
+  it('preserves fallback after a visible student turn', async () => {
     mockDirectorWithAgentThenCue({
       agentId: 'student-1',
       childText: 'I wonder if window placement changes airflow.',
@@ -1010,6 +1193,33 @@ describe('POST /api/chat/pi cue_user', () => {
     expect(doneEvent?.data.cueUserReceived).toBe(false);
   });
 
+  it('finishes without cueing when the Director stops without tools or content', async () => {
+    mockDirectorWithoutTerminalOrAgentCall();
+
+    const { POST } = await import('@/app/api/chat/pi/route');
+    const response = await POST(makeRequest(makeBody()));
+    const events = await readSseEvents(response);
+    const doneEvent = events.find((event) => event.type === 'done');
+
+    expect(response.status).toBe(200);
+    expect(doneEvent?.data.totalAgents).toBe(0);
+    expect(doneEvent?.data.cueUserReceived).toBe(false);
+  });
+
+  it('does not cue the user after an empty Child', async () => {
+    mockDirectorWithEmptyChildThenStop();
+
+    const { POST } = await import('@/app/api/chat/pi/route');
+    const response = await POST(makeRequest(makeBody()));
+    const events = await readSseEvents(response);
+    const doneEvent = events.find((event) => event.type === 'done');
+
+    expect(response.status).toBe(200);
+    expect(doneEvent?.data.totalAgents).toBe(1);
+    expect(doneEvent?.data.agentHadContent).toBe(false);
+    expect(doneEvent?.data.cueUserReceived).toBe(false);
+  });
+
   it('terminates the director after the hard tool-call budget', async () => {
     const counter = { value: 0 };
     mockDirectorWithRejectedCalls(counter);
@@ -1029,6 +1239,7 @@ describe('POST /api/chat/pi cue_user', () => {
     expect(counter.value).toBe(4);
     expect(doneEvent?.data.totalAgents).toBe(0);
     expect(doneEvent?.data.agentHadContent).toBe(false);
+    expect(doneEvent?.data.directorToolAttemptCount).toBe(4);
   });
 
   it('marks failed evidence tools as native tool errors and exposes an audit trace', async () => {

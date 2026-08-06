@@ -1,8 +1,14 @@
-import type { AgentTool } from '@earendil-works/pi-agent-core';
+import type { AgentTool, StreamFn } from '@earendil-works/pi-agent-core';
 import { Type, type Static } from 'typebox';
 import type { LanguageModel } from 'ai';
 import { nanoid } from 'nanoid';
 import { buildAgent } from '@/lib/agent/runtime/build-agent';
+import { runNativeChild } from '@/lib/agent/runtime/run-native-child';
+import type {
+  ChildRunResult,
+  NativeClientEffectHandler,
+  NativeToolCategory,
+} from '@/lib/agent/runtime/native-child-contract';
 import { createCallLlmStreamFn } from '@/lib/agent/runtime/stream-fn';
 import {
   createParserState,
@@ -13,6 +19,7 @@ import {
 } from '@/lib/orchestration/stateless-generate';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import type { AgentTurnSummary, WhiteboardActionRecord } from '@/lib/orchestration/types';
+import { buildVirtualWhiteboardContext } from '@/lib/orchestration/summarizers/whiteboard-ledger';
 import type { ThinkingConfig } from '@/lib/types/provider';
 import type { DirectorSceneEvidenceMetadata } from './read-scene';
 import type { DirectorWebEvidenceMetadata } from './web-search';
@@ -20,12 +27,36 @@ import type { ParsedAction, StatelessChatRequest } from '@/lib/types/chat';
 import {
   buildChildPrompt,
   buildChildTurnPrompt,
+  buildNativeWebChildPrompt,
+  buildNativeWebChildTurnPrompt,
+  createVisibleSpeechDeltaSanitizer,
   extractLastAssistantText,
   sanitizeVisibleSpeech,
   toHistoryMessages,
 } from '../prompts';
+import type { ChildRuntimeMode } from '../child-runtime';
 import type { SendEvent } from '../types';
 import { buildChildActionTools, createPiWhiteboardRuntimeState } from './classroom-actions';
+import {
+  buildNativeWhiteboardChartTool,
+  buildNativeWhiteboardCloseTool,
+  buildNativeWhiteboardCodeEditTool,
+  buildNativeWhiteboardCodeTool,
+  buildNativeWhiteboardClearTool,
+  buildNativeWhiteboardDeleteTool,
+  buildNativeWhiteboardLatexTool,
+  buildNativeWhiteboardLineTool,
+  buildNativeWhiteboardOpenTool,
+  buildNativeWhiteboardShapeTool,
+  buildNativeWhiteboardTableTool,
+  buildNativeWhiteboardTextTool,
+} from './native-whiteboard';
+import { NativeWhiteboardCodeState } from './native-whiteboard-code-state';
+import {
+  NATIVE_WHITEBOARD_MUTATION_TOOL_NAMES,
+  type NativeWhiteboardMutationToolName,
+} from './native-whiteboard-inventory';
+import { NativeWhiteboardViewState } from './native-whiteboard-view-state';
 
 const CallAgentParams = Type.Object({
   agentId: Type.String({
@@ -42,6 +73,35 @@ type RuntimeEvidenceAttachment<TMetadata> = {
   content: string;
   metadata: TMetadata;
 };
+
+export function resolveNativeChildCapabilities(opts: {
+  agent: Pick<AgentConfig, 'role' | 'allowedActions'>;
+  enableNativeChildWebSearch?: boolean;
+  enableNativeChildWhiteboard?: boolean;
+  enableWhiteboardTools: boolean;
+  maxActionsPerAgent: number;
+}): {
+  nativeWhiteboardEnabled: boolean;
+  nativeWhiteboardToolNames: NativeWhiteboardMutationToolName[];
+  childWebSearchEnabled: boolean;
+} {
+  const nativeWhiteboardEligible =
+    opts.enableNativeChildWhiteboard === true &&
+    opts.enableWhiteboardTools &&
+    opts.maxActionsPerAgent > 0 &&
+    opts.agent.role === 'teacher';
+  const nativeWhiteboardToolNames = nativeWhiteboardEligible
+    ? NATIVE_WHITEBOARD_MUTATION_TOOL_NAMES.filter((toolName) =>
+        opts.agent.allowedActions.includes(toolName),
+      )
+    : [];
+  const nativeWhiteboardEnabled = nativeWhiteboardToolNames.length > 0;
+  return {
+    nativeWhiteboardEnabled,
+    nativeWhiteboardToolNames: [...nativeWhiteboardToolNames],
+    childWebSearchEnabled: opts.enableNativeChildWebSearch === true,
+  };
+}
 
 type ChildActionTool = ReturnType<typeof buildChildActionTools>[number];
 type ChildMessageEvent = {
@@ -66,6 +126,17 @@ const CODE_EDIT_OPERATIONS = new Set([
   'delete_lines',
   'replace_lines',
 ]);
+
+function sanitizeNativeFinalOutput(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    looksLikeStructuredFragment(trimmed) ||
+    /^<\/?(?:action|tool_call|tool-call)\b/i.test(trimmed)
+  ) {
+    return '';
+  }
+  return sanitizeVisibleSpeech(raw).trim();
+}
 
 function getAssistantTextDelta(event: ChildMessageEvent): string | null {
   if (event.type !== 'message_update') return null;
@@ -516,10 +587,16 @@ export function buildCallAgentTool(opts: {
   getWhiteboardLedger: () => WhiteboardActionRecord[];
   maxActionsPerAgent: number;
   enableWhiteboardTools: boolean;
+  childRuntimeMode?: ChildRuntimeMode;
   isUserCued?: () => boolean;
   isSessionClosed?: () => boolean;
   takeSceneEvidence?: () => RuntimeEvidenceAttachment<DirectorSceneEvidenceMetadata[]> | undefined;
   takeWebEvidence?: () => RuntimeEvidenceAttachment<DirectorWebEvidenceMetadata> | undefined;
+  enableNativeChildWebSearch?: boolean;
+  enableNativeChildWhiteboard?: boolean;
+  createNativeChildWebSearchTool?: () => AgentTool;
+  nativeChildStreamFn?: StreamFn;
+  nativeChildTimeoutMs?: number;
 }): AgentTool<typeof CallAgentParams> {
   // Loop-guard (model-agnostic): an empty/errored child turn used to bypass onAgentDone,
   // so the completed-turn count never advanced and the maxAgentTurns guard was defeated — a model
@@ -529,7 +606,13 @@ export function buildCallAgentTool(opts: {
   const maxAgentAttempts = Math.max(opts.maxAgentTurns * 3, opts.maxAgentTurns + 3);
   let consecutiveEmptyTurns = 0;
   let totalAgentAttempts = 0;
+  const requestTraceId = nanoid();
   const whiteboardState = createPiWhiteboardRuntimeState(opts.body);
+  const nativeWhiteboardCodeState = new NativeWhiteboardCodeState(opts.body);
+  const nativeWhiteboardViewState = new NativeWhiteboardViewState(opts.body, (whiteboardId) => {
+    nativeWhiteboardCodeState.commitBinding(whiteboardId);
+  });
+  const childRuntimeMode: ChildRuntimeMode = opts.childRuntimeMode ?? 'legacy';
   return {
     name: 'call_agent',
     label: 'Call classroom agent',
@@ -621,6 +704,22 @@ export function buildCallAgentTool(opts: {
         };
       }
 
+      const nativeCapabilities: ReturnType<typeof resolveNativeChildCapabilities> =
+        childRuntimeMode === 'native'
+          ? resolveNativeChildCapabilities({
+              agent,
+              enableNativeChildWebSearch: opts.enableNativeChildWebSearch,
+              enableNativeChildWhiteboard: opts.enableNativeChildWhiteboard,
+              enableWhiteboardTools: opts.enableWhiteboardTools,
+              maxActionsPerAgent: opts.maxActionsPerAgent,
+            })
+          : {
+              nativeWhiteboardEnabled: false,
+              nativeWhiteboardToolNames: [],
+              childWebSearchEnabled: false,
+            };
+      const { nativeWhiteboardToolNames, childWebSearchEnabled } = nativeCapabilities;
+
       // Evidence is request-scoped and belongs to exactly one valid child delegation.
       // Take it before starting/building the child so any downstream failure cannot
       // leak the packet to a later agent.
@@ -663,6 +762,487 @@ export function buildCallAgentTool(opts: {
         },
       });
 
+      if (childRuntimeMode === 'native') {
+        const nativeTools: AgentTool[] = [];
+        const clientEffectHandlers = new Map<string, NativeClientEffectHandler>();
+        const nativeWebSearchTool = childWebSearchEnabled
+          ? opts.createNativeChildWebSearchTool?.()
+          : undefined;
+        if (childWebSearchEnabled && !nativeWebSearchTool) {
+          opts.abortSignal.removeEventListener('abort', abortChild);
+          signal?.removeEventListener('abort', abortChild);
+          await opts.send({ type: 'agent_end', data: { messageId, agentId: agent.id } });
+          throw new Error('Native Child web_search is enabled without a tool factory');
+        }
+        if (nativeWebSearchTool) nativeTools.push(nativeWebSearchTool);
+        if (nativeWhiteboardToolNames.includes('wb_open')) {
+          const nativeWhiteboard = buildNativeWhiteboardOpenTool({
+            body: opts.body,
+            messageId,
+            send: opts.send,
+            viewState: nativeWhiteboardViewState,
+            canExecute: () => actionCount < opts.maxActionsPerAgent,
+            onCommittedWithTerminal: (_params, terminal) => {
+              const observation = terminal.committedObservation;
+              if (!observation || observation.kind !== 'whiteboard_open') {
+                throw new Error('CLIENT_EFFECT_OPEN_COMMITTED_OBSERVATION_MISSING');
+              }
+              if (!observation.created && !observation.visibilityChanged) return;
+              actionCount += 1;
+              const record: WhiteboardActionRecord = {
+                actionName: 'wb_open',
+                agentId: agent.id,
+                agentName: agent.name,
+                params: {},
+              };
+              whiteboardActions.push(record);
+              opts.onActionDone(record);
+            },
+            onCancelled: abortChild,
+          });
+          nativeTools.push(nativeWhiteboard.tool);
+          clientEffectHandlers.set(nativeWhiteboard.tool.name, nativeWhiteboard.handler);
+        }
+        if (nativeWhiteboardToolNames.includes('wb_close')) {
+          const nativeWhiteboard = buildNativeWhiteboardCloseTool({
+            body: opts.body,
+            messageId,
+            send: opts.send,
+            viewState: nativeWhiteboardViewState,
+            canExecute: () => actionCount < opts.maxActionsPerAgent,
+            onCommittedWithTerminal: (_params, terminal) => {
+              const observation = terminal.committedObservation;
+              if (
+                !observation ||
+                observation.kind !== 'whiteboard_closed' ||
+                !observation.visibilityChanged
+              ) {
+                return;
+              }
+              actionCount += 1;
+              const record: WhiteboardActionRecord = {
+                actionName: 'wb_close',
+                agentId: agent.id,
+                agentName: agent.name,
+                params: {},
+              };
+              whiteboardActions.push(record);
+              opts.onActionDone(record);
+            },
+            onCancelled: abortChild,
+          });
+          nativeTools.push(nativeWhiteboard.tool);
+          clientEffectHandlers.set(nativeWhiteboard.tool.name, nativeWhiteboard.handler);
+        }
+        if (nativeWhiteboardToolNames.includes('wb_draw_text')) {
+          const nativeWhiteboard = buildNativeWhiteboardTextTool({
+            body: opts.body,
+            messageId,
+            send: opts.send,
+            viewState: nativeWhiteboardViewState,
+            canExecute: () => actionCount < opts.maxActionsPerAgent,
+            onCommitted: (params) => {
+              actionCount += 1;
+              const record: WhiteboardActionRecord = {
+                actionName: 'wb_draw_text',
+                agentId: agent.id,
+                agentName: agent.name,
+                params,
+              };
+              whiteboardActions.push(record);
+              opts.onActionDone(record);
+            },
+            onCancelled: abortChild,
+          });
+          nativeTools.push(nativeWhiteboard.tool);
+          clientEffectHandlers.set(nativeWhiteboard.tool.name, nativeWhiteboard.handler);
+        }
+        if (nativeWhiteboardToolNames.includes('wb_draw_shape')) {
+          const nativeWhiteboard = buildNativeWhiteboardShapeTool({
+            body: opts.body,
+            messageId,
+            send: opts.send,
+            viewState: nativeWhiteboardViewState,
+            canExecute: () => actionCount < opts.maxActionsPerAgent,
+            onCommitted: (params) => {
+              actionCount += 1;
+              const record: WhiteboardActionRecord = {
+                actionName: 'wb_draw_shape',
+                agentId: agent.id,
+                agentName: agent.name,
+                params,
+              };
+              whiteboardActions.push(record);
+              opts.onActionDone(record);
+            },
+            onCancelled: abortChild,
+          });
+          nativeTools.push(nativeWhiteboard.tool);
+          clientEffectHandlers.set(nativeWhiteboard.tool.name, nativeWhiteboard.handler);
+        }
+        if (nativeWhiteboardToolNames.includes('wb_draw_line')) {
+          const nativeWhiteboard = buildNativeWhiteboardLineTool({
+            body: opts.body,
+            messageId,
+            send: opts.send,
+            viewState: nativeWhiteboardViewState,
+            canExecute: () => actionCount < opts.maxActionsPerAgent,
+            onCommitted: (params) => {
+              actionCount += 1;
+              const record: WhiteboardActionRecord = {
+                actionName: 'wb_draw_line',
+                agentId: agent.id,
+                agentName: agent.name,
+                params,
+              };
+              whiteboardActions.push(record);
+              opts.onActionDone(record);
+            },
+            onCancelled: abortChild,
+          });
+          nativeTools.push(nativeWhiteboard.tool);
+          clientEffectHandlers.set(nativeWhiteboard.tool.name, nativeWhiteboard.handler);
+        }
+        if (nativeWhiteboardToolNames.includes('wb_draw_latex')) {
+          const nativeWhiteboard = buildNativeWhiteboardLatexTool({
+            body: opts.body,
+            messageId,
+            send: opts.send,
+            viewState: nativeWhiteboardViewState,
+            canExecute: () => actionCount < opts.maxActionsPerAgent,
+            onCommitted: (params) => {
+              actionCount += 1;
+              const record: WhiteboardActionRecord = {
+                actionName: 'wb_draw_latex',
+                agentId: agent.id,
+                agentName: agent.name,
+                params,
+              };
+              whiteboardActions.push(record);
+              opts.onActionDone(record);
+            },
+            onCancelled: abortChild,
+          });
+          nativeTools.push(nativeWhiteboard.tool);
+          clientEffectHandlers.set(nativeWhiteboard.tool.name, nativeWhiteboard.handler);
+        }
+        if (nativeWhiteboardToolNames.includes('wb_draw_table')) {
+          const nativeWhiteboard = buildNativeWhiteboardTableTool({
+            body: opts.body,
+            messageId,
+            send: opts.send,
+            viewState: nativeWhiteboardViewState,
+            canExecute: () => actionCount < opts.maxActionsPerAgent,
+            onCommitted: (params) => {
+              actionCount += 1;
+              const record: WhiteboardActionRecord = {
+                actionName: 'wb_draw_table',
+                agentId: agent.id,
+                agentName: agent.name,
+                params,
+              };
+              whiteboardActions.push(record);
+              opts.onActionDone(record);
+            },
+            onCancelled: abortChild,
+          });
+          nativeTools.push(nativeWhiteboard.tool);
+          clientEffectHandlers.set(nativeWhiteboard.tool.name, nativeWhiteboard.handler);
+        }
+        if (nativeWhiteboardToolNames.includes('wb_draw_chart')) {
+          const nativeWhiteboard = buildNativeWhiteboardChartTool({
+            body: opts.body,
+            messageId,
+            send: opts.send,
+            viewState: nativeWhiteboardViewState,
+            canExecute: () => actionCount < opts.maxActionsPerAgent,
+            onCommitted: (params) => {
+              actionCount += 1;
+              const record: WhiteboardActionRecord = {
+                actionName: 'wb_draw_chart',
+                agentId: agent.id,
+                agentName: agent.name,
+                params,
+              };
+              whiteboardActions.push(record);
+              opts.onActionDone(record);
+            },
+            onCancelled: abortChild,
+          });
+          nativeTools.push(nativeWhiteboard.tool);
+          clientEffectHandlers.set(nativeWhiteboard.tool.name, nativeWhiteboard.handler);
+        }
+        if (nativeWhiteboardToolNames.includes('wb_draw_code')) {
+          const nativeWhiteboard = buildNativeWhiteboardCodeTool({
+            body: opts.body,
+            messageId,
+            send: opts.send,
+            viewState: nativeWhiteboardViewState,
+            canExecute: () => actionCount < opts.maxActionsPerAgent,
+            onCommittedWithTerminal: (params, terminal) => {
+              actionCount += 1;
+              const committedWhiteboardId = terminal.targetBinding?.whiteboardId;
+              if (!committedWhiteboardId) {
+                throw new Error('CLIENT_EFFECT_CODE_COMMIT_BINDING_MISSING');
+              }
+              if (nativeWhiteboardViewState.getWhiteboardId() === committedWhiteboardId) {
+                nativeWhiteboardCodeState.commitDraw(committedWhiteboardId, params);
+              } else {
+                nativeWhiteboardCodeState.commitBinding(undefined);
+              }
+              const record: WhiteboardActionRecord = {
+                actionName: 'wb_draw_code',
+                agentId: agent.id,
+                agentName: agent.name,
+                params,
+              };
+              whiteboardActions.push(record);
+              opts.onActionDone(record);
+            },
+            onCancelled: abortChild,
+          });
+          nativeTools.push(nativeWhiteboard.tool);
+          clientEffectHandlers.set(nativeWhiteboard.tool.name, nativeWhiteboard.handler);
+        }
+        if (nativeWhiteboardToolNames.includes('wb_edit_code')) {
+          const nativeWhiteboard = buildNativeWhiteboardCodeEditTool({
+            body: opts.body,
+            messageId,
+            send: opts.send,
+            viewState: nativeWhiteboardViewState,
+            codeState: nativeWhiteboardCodeState,
+            canExecute: () => actionCount < opts.maxActionsPerAgent,
+            onCommitted: (params) => {
+              actionCount += 1;
+              const { afterState: _afterState, noOp: _noOp, ...recordParams } = params;
+              const record: WhiteboardActionRecord = {
+                actionName: 'wb_edit_code',
+                agentId: agent.id,
+                agentName: agent.name,
+                params: recordParams,
+              };
+              whiteboardActions.push(record);
+              opts.onActionDone(record);
+            },
+            onCancelled: abortChild,
+          });
+          nativeTools.push(nativeWhiteboard.tool);
+          clientEffectHandlers.set(nativeWhiteboard.tool.name, nativeWhiteboard.handler);
+        }
+        if (nativeWhiteboardToolNames.includes('wb_delete')) {
+          const nativeWhiteboard = buildNativeWhiteboardDeleteTool({
+            body: opts.body,
+            messageId,
+            send: opts.send,
+            viewState: nativeWhiteboardViewState,
+            codeState: nativeWhiteboardCodeState,
+            canExecute: () => actionCount < opts.maxActionsPerAgent,
+            onCommitted: (params) => {
+              actionCount += 1;
+              const record: WhiteboardActionRecord = {
+                actionName: 'wb_delete',
+                agentId: agent.id,
+                agentName: agent.name,
+                params,
+              };
+              whiteboardActions.push(record);
+              opts.onActionDone(record);
+            },
+            onCancelled: abortChild,
+          });
+          nativeTools.push(nativeWhiteboard.tool);
+          clientEffectHandlers.set(nativeWhiteboard.tool.name, nativeWhiteboard.handler);
+        }
+        if (nativeWhiteboardToolNames.includes('wb_clear')) {
+          const nativeWhiteboard = buildNativeWhiteboardClearTool({
+            body: opts.body,
+            messageId,
+            send: opts.send,
+            viewState: nativeWhiteboardViewState,
+            codeState: nativeWhiteboardCodeState,
+            canExecute: () => actionCount < opts.maxActionsPerAgent,
+            onCommittedWithTerminal: (_params, terminal) => {
+              const observation = terminal.committedObservation;
+              if (!observation || observation.kind !== 'whiteboard_empty' || !observation.cleared) {
+                return;
+              }
+              actionCount += 1;
+              const record: WhiteboardActionRecord = {
+                actionName: 'wb_clear',
+                agentId: agent.id,
+                agentName: agent.name,
+                params: {},
+              };
+              whiteboardActions.push(record);
+              opts.onActionDone(record);
+            },
+            onCancelled: abortChild,
+          });
+          nativeTools.push(nativeWhiteboard.tool);
+          clientEffectHandlers.set(nativeWhiteboard.tool.name, nativeWhiteboard.handler);
+        }
+
+        const availableToolNames = nativeTools.map((tool) => tool.name);
+        const nativeToolCategories = new Map<string, NativeToolCategory>(
+          nativeTools.map((tool) => [
+            tool.name,
+            clientEffectHandlers.has(tool.name) ? 'mutation' : 'other',
+          ]),
+        );
+        const availableToolNameSet = new Set(availableToolNames);
+        const unavailableAllowedToolNames = agent.allowedActions.filter(
+          (toolName) => !availableToolNameSet.has(toolName),
+        );
+        const nativeStreamFn =
+          opts.nativeChildStreamFn ??
+          createCallLlmStreamFn({
+            languageModel: opts.languageModel,
+            source: 'pi-chat-native-child',
+            thinkingConfig: opts.thinkingConfig,
+            maxOutputTokens: opts.maxOutputTokens,
+            abortSignal: childAbort.signal,
+          });
+        const sanitizeNativeDelta = createVisibleSpeechDeltaSanitizer();
+        let nativeResult: ChildRunResult;
+        try {
+          nativeResult = await runNativeChild({
+            traceId: requestTraceId,
+            runId: nanoid(),
+            agentInvocationId: messageId,
+            agentId: agent.id,
+            depth: 1,
+            streamFn: nativeStreamFn,
+            systemPrompt: buildNativeWebChildPrompt(opts.body, agent, opts.getAgentResponses(), {
+              enableWebSearch: childWebSearchEnabled,
+              enableWhiteboardOpen: nativeWhiteboardToolNames.includes('wb_open'),
+              enableWhiteboardClose: nativeWhiteboardToolNames.includes('wb_close'),
+              enableWhiteboardText: nativeWhiteboardToolNames.includes('wb_draw_text'),
+              enableWhiteboardShape: nativeWhiteboardToolNames.includes('wb_draw_shape'),
+              enableWhiteboardLine: nativeWhiteboardToolNames.includes('wb_draw_line'),
+              enableWhiteboardLatex: nativeWhiteboardToolNames.includes('wb_draw_latex'),
+              enableWhiteboardTable: nativeWhiteboardToolNames.includes('wb_draw_table'),
+              enableWhiteboardChart: nativeWhiteboardToolNames.includes('wb_draw_chart'),
+              enableWhiteboardCode: nativeWhiteboardToolNames.includes('wb_draw_code'),
+              enableWhiteboardCodeEdit: nativeWhiteboardToolNames.includes('wb_edit_code'),
+              enableWhiteboardDelete: nativeWhiteboardToolNames.includes('wb_delete'),
+              enableWhiteboardClear: nativeWhiteboardToolNames.includes('wb_clear'),
+              whiteboardCodeContext: nativeWhiteboardCodeState.buildPromptProjection(),
+              suppressRequestStartWhiteboard:
+                nativeWhiteboardViewState.shouldSuppressRequestStartSnapshot(),
+              whiteboardOpenOverride: nativeWhiteboardViewState.isVisibilityTrusted()
+                ? nativeWhiteboardViewState.isOpen()
+                : undefined,
+              suppressWhiteboardStatus:
+                !nativeWhiteboardViewState.isVisibilityTrusted() ||
+                nativeWhiteboardViewState.getSnapshotAuthority() === 'untrusted',
+              whiteboardRuntimeContext:
+                nativeWhiteboardViewState.getSnapshotAuthority() === 'runtime_verified'
+                  ? buildVirtualWhiteboardContext(
+                      opts.body.storeState,
+                      opts.getWhiteboardLedger(),
+                      { jsonSafeElementIds: true },
+                    )
+                  : '',
+              whiteboardElementContext:
+                nativeWhiteboardToolNames.includes('wb_delete') ||
+                nativeWhiteboardToolNames.includes('wb_clear')
+                  ? nativeWhiteboardViewState.buildElementPromptProjection()
+                  : '',
+            }),
+            prompt: buildNativeWebChildTurnPrompt(
+              params.instruction,
+              agent.role,
+              {
+                scene: sceneEvidence?.content,
+                web: webEvidence?.content,
+              },
+              {
+                enableWebSearch: childWebSearchEnabled,
+                enableWhiteboardOpen: nativeWhiteboardToolNames.includes('wb_open'),
+                enableWhiteboardClose: nativeWhiteboardToolNames.includes('wb_close'),
+                enableWhiteboardText: nativeWhiteboardToolNames.includes('wb_draw_text'),
+                enableWhiteboardShape: nativeWhiteboardToolNames.includes('wb_draw_shape'),
+                enableWhiteboardLine: nativeWhiteboardToolNames.includes('wb_draw_line'),
+                enableWhiteboardLatex: nativeWhiteboardToolNames.includes('wb_draw_latex'),
+                enableWhiteboardTable: nativeWhiteboardToolNames.includes('wb_draw_table'),
+                enableWhiteboardChart: nativeWhiteboardToolNames.includes('wb_draw_chart'),
+                enableWhiteboardCode: nativeWhiteboardToolNames.includes('wb_draw_code'),
+                enableWhiteboardCodeEdit: nativeWhiteboardToolNames.includes('wb_edit_code'),
+                enableWhiteboardDelete: nativeWhiteboardToolNames.includes('wb_delete'),
+                enableWhiteboardClear: nativeWhiteboardToolNames.includes('wb_clear'),
+              },
+            ),
+            tools: nativeTools,
+            allowedToolNames: new Set(nativeTools.map((tool) => tool.name)),
+            clientEffectHandlers,
+            onVisibleTextDelta: async (event) => {
+              const visibleDelta = sanitizeNativeDelta(event.delta);
+              if (!visibleDelta) return '';
+              await emitTextDelta({
+                content: visibleDelta,
+                messageId,
+                send: opts.send,
+                appendText: (content) => {
+                  text += content;
+                },
+              });
+              return visibleDelta;
+            },
+            history: toHistoryMessages(opts.body.messages),
+            timeoutMs: opts.nativeChildTimeoutMs ?? 60_000,
+            toolBudgets: {
+              maxMutationExecutions: 2,
+              maxReadExecutions: 0,
+              maxOtherToolExecutions: 2,
+              maxToolCallAttempts: 4,
+              maxAggregateToolExecutions: 2,
+            },
+            toolCategories: nativeToolCategories,
+            abortSignal: childAbort.signal,
+          });
+        } finally {
+          opts.abortSignal.removeEventListener('abort', abortChild);
+          signal?.removeEventListener('abort', abortChild);
+        }
+
+        const finalText = text.trim() || sanitizeNativeFinalOutput(nativeResult.finalOutput ?? '');
+        if (!text && finalText) {
+          await opts.send({ type: 'text_delta', data: { content: finalText, messageId } });
+        }
+        const isEmptyTurn = nativeResult.status !== 'completed' || finalText.length === 0;
+        consecutiveEmptyTurns = isEmptyTurn ? consecutiveEmptyTurns + 1 : 0;
+        await opts.send({ type: 'agent_end', data: { messageId, agentId: agent.id } });
+        opts.onAgentDone({
+          agentId: agent.id,
+          agentName: agent.name,
+          contentPreview: finalText.slice(0, 300),
+          actionCount,
+          whiteboardActions,
+          actionWarnings: [],
+        });
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `${agent.name}: ${finalText || '(no visible response)'}`,
+            },
+          ],
+          details: {
+            agentInvocationId: messageId,
+            agentId: agent.id,
+            agentName: agent.name,
+            text: finalText,
+            runtimeMode: childRuntimeMode,
+            availableToolNames,
+            unavailableAllowedToolNames,
+            nativeChildRun: nativeResult,
+            ...(sceneEvidence ? { sceneEvidence: sceneEvidence.metadata } : {}),
+            ...(webEvidence ? { webEvidence: webEvidence.metadata } : {}),
+          },
+          ...(nativeResult.status !== 'completed' ? { isError: true } : {}),
+        };
+      }
+
       const childTools = buildChildActionTools({
         body: opts.body,
         agent,
@@ -678,6 +1258,11 @@ export function buildCallAgentTool(opts: {
         whiteboardState,
       });
       const childToolsByName = new Map(childTools.map((tool) => [tool.name, tool]));
+      const availableToolNames = childTools.map((tool) => tool.name);
+      const availableToolNameSet = new Set(availableToolNames);
+      const unavailableAllowedToolNames = agent.allowedActions.filter(
+        (toolName) => !availableToolNameSet.has(toolName),
+      );
 
       const child = buildAgent({
         streamFn: createCallLlmStreamFn({
@@ -752,6 +1337,13 @@ export function buildCallAgentTool(opts: {
       });
 
       const emittedText = text.trim();
+      const finalAssistantMessage = child.state.messages.findLast(
+        (message) => message.role === 'assistant',
+      );
+      const childTerminalFailed =
+        finalAssistantMessage?.stopReason === 'error' ||
+        finalAssistantMessage?.stopReason === 'aborted';
+      const childRunFailed = childErrored || childTerminalFailed;
       const fallbackText = sawStructuredOutput
         ? ''
         : sanitizeVisibleSpeech(extractLastAssistantText(child.state.messages)).trim();
@@ -775,7 +1367,7 @@ export function buildCallAgentTool(opts: {
       if (finalText && !emittedText) {
         await opts.send({ type: 'text_delta', data: { content: finalText, messageId } });
       }
-      const isEmptyTurn = childErrored || (!hasVisibleText && actionCount === 0);
+      const isEmptyTurn = childRunFailed || (!hasVisibleText && actionCount === 0);
       consecutiveEmptyTurns = isEmptyTurn ? consecutiveEmptyTurns + 1 : 0;
       await opts.send({ type: 'agent_end', data: { messageId, agentId: agent.id } });
       opts.onAgentDone({
@@ -786,7 +1378,6 @@ export function buildCallAgentTool(opts: {
         whiteboardActions,
         actionWarnings,
       });
-
       return {
         content: [
           {
@@ -795,9 +1386,13 @@ export function buildCallAgentTool(opts: {
           },
         ],
         details: {
+          agentInvocationId: messageId,
           agentId: agent.id,
           agentName: agent.name,
           text: finalText,
+          runtimeMode: childRuntimeMode,
+          availableToolNames,
+          unavailableAllowedToolNames,
           actionWarnings,
           ...(sceneEvidence ? { sceneEvidence: sceneEvidence.metadata } : {}),
           ...(webEvidence ? { webEvidence: webEvidence.metadata } : {}),

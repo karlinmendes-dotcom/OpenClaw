@@ -7,6 +7,9 @@
 
 import type { UIMessage } from 'ai';
 import type { CleanupSource } from '@/lib/playback/auto-resume';
+import type { ClientEffectDelivery } from '@/lib/agent/runtime/client-effect-contract';
+import type { ClientQueryDelivery } from '@/lib/agent/runtime/client-query-contract';
+import type { RevisionedWhiteboardEffectDelivery } from '@/lib/agent/runtime/revisioned-whiteboard-contract';
 import type { ThinkingConfig } from './provider';
 
 // Session Types
@@ -370,6 +373,9 @@ export interface StatelessChatRequest {
     piMaxActionsPerAgent?: number;
     /** Pi PoC: opt in to whiteboard tools; defaults off to keep the first A/B pass comparable. */
     piEnableWhiteboardTools?: boolean;
+    /** Browser identity binding for native client-effect delivery and ACK. */
+    piSessionId?: string;
+    piRequestId?: string;
   };
   /** Accumulated director state from previous per-agent requests */
   directorState?: DirectorState;
@@ -433,6 +439,9 @@ export type StatelessEvent =
         messageId?: string;
       };
     }
+  | { type: 'client_effect'; data: ClientEffectDelivery }
+  | { type: 'revisioned_client_effect'; data: RevisionedWhiteboardEffectDelivery }
+  | { type: 'client_query'; data: ClientQueryDelivery }
   | {
       type: 'thinking';
       data: { stage: 'director' | 'agent_loading'; agentId?: string };
@@ -448,6 +457,7 @@ export type StatelessEvent =
         sessionClosed?: boolean;
         endReason?: string;
         directorCompaction?: DirectorCompactionTrace;
+        directorToolAttemptCount?: number;
         directorToolTrace?: DirectorToolTraceEntry[];
         directorState?: DirectorState;
       };
