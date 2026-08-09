@@ -7,7 +7,11 @@ import { AccessCodeModal } from '@/components/access-code-modal';
 /** Public marketing surfaces should never be blocked by the access-code gate. */
 function isAccessCodeExempt(pathname: string | null): boolean {
   if (!pathname) return false;
-  return pathname === '/marketing' || pathname.startsWith('/marketing/');
+  return (
+    pathname === '/' ||
+    pathname === '/marketing' ||
+    pathname.startsWith('/marketing/')
+  );
 }
 
 export function AccessCodeGuard({ children }: { children: ReactNode }) {

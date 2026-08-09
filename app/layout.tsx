@@ -27,9 +27,12 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: 'Multiversica',
+  title: 'ARIADNA — Rutas de aprendizaje corporativo que generan resultados',
   description:
-    'Elige un destino de conocimiento. Cerebro MPE construye la ruta de transferencia a tu medida.',
+    'Supera la saturación de contenido y la baja adopción. ARIADNA diseña rutas alineadas con tus objetivos de negocio, personalizadas por rol y totalmente medibles.',
+  icons: {
+    icon: '/ariadna-favicon.png',
+  },
 };
 
 export default function RootLayout({

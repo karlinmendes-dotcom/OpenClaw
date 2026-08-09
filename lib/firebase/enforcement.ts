@@ -43,6 +43,7 @@ const STATIC_ASSET_PATTERN =
   /\.(png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|otf|css|js|map|json|txt|xml|mp3|wav|webmanifest)$/i;
 
 export function isPublicPath(pathname: string): boolean {
+  if (pathname === '/') return true;
   if (STATIC_ASSET_PATTERN.test(pathname)) return true;
   return PUBLIC_PATH_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix));
 }

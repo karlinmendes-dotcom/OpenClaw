@@ -1,5 +1,6 @@
-import { AriadnaLanding } from '@/components/marketing/ariadna-landing';
+import { redirect } from 'next/navigation';
 
+/** Legacy URL — marketing landing now lives at `/`. */
 export default function MarketingPage() {
-  return <AriadnaLanding />;
+  redirect('/');
 }

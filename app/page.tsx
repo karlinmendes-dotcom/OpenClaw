@@ -51,6 +51,7 @@ import { useImportClassroom } from '@/lib/import/use-import-classroom';
 import { DestinationCatalog } from '@/components/home/destination-catalog';
 import { AssignedPathsLibrary } from '@/components/home/assigned-paths-library';
 import { FreeRequestPanel } from '@/components/home/free-request-panel';
+import { MarketingLandingShell } from '@/components/marketing/landing-shell';
 import type { KnowledgeDestination } from '@/lib/mpe/destinations';
 import { LEARNING_CONTEXT_MAX_CHARS } from '@/lib/firebase/types';
 
@@ -356,8 +357,9 @@ function HomePage() {
 
   useEffect(() => {
     if (authLoading) return;
+    // Safety: HomePage only mounts when signed in; if session drops, go to landing.
     if (authEnabled && !user) {
-      router.replace(`/login?next=${encodeURIComponent('/')}`);
+      router.replace('/');
     }
   }, [authLoading, authEnabled, user, router]);
 
@@ -1045,5 +1047,16 @@ function GreetingBar() {
 }
 
 export default function Page() {
+  const { user, enabled: authEnabled, loading: authLoading } = useAuth();
+
+  // Signed-out visitors see the public marketing landing at `/`.
+  // Local/dev without Firebase auth keeps the app home.
+  if (authEnabled && authLoading) {
+    return <div className="min-h-screen bg-[#0b1c24]" aria-busy="true" />;
+  }
+  if (authEnabled && !user) {
+    return <MarketingLandingShell />;
+  }
+
   return <HomePage />;
 }
