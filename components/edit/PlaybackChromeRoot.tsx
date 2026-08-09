@@ -13,6 +13,7 @@ import { useStageStore } from '@/lib/store';
 import { PENDING_SCENE_ID } from '@/lib/store/stage';
 import { useCanvasStore } from '@/lib/store/canvas';
 import { useSettingsStore } from '@/lib/store/settings';
+import { getDemoLockedOutlines, isDemoMode } from '@/lib/config/feature-flags';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { SceneSidebar } from '@/components/stage/scene-sidebar';
 import { Header } from '@/components/header';
@@ -698,7 +699,8 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                 autoStartRef.current = true;
                 stageState.setCurrentSceneId(allScenes[idx + 1].id);
               } else if (idx === allScenes.length - 1 && stageState.generatingOutlines.length > 0) {
-                // Last scene exhausted but next is still generating — go to pending page
+                // Last scene exhausted but next is still generating — go to pending page.
+                // Demo locked leftovers are not generatingOutlines, so we won't advance into them.
                 const currentScene = allScenes[idx];
                 if (
                   currentScene.type === 'quiz' ||
@@ -932,6 +934,14 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     // get scene information
     const isPendingScene = currentSceneId === PENDING_SCENE_ID;
     const hasNextPending = generatingOutlines.length > 0;
+    // Demo: remaining outline titles are locked placeholders — never treat them
+    // as a navigable pending slot or as course completion.
+    const demoLockedCount = isDemoMode()
+      ? getDemoLockedOutlines(
+          outlines,
+          new Set(scenes.map((s) => s.order)),
+        ).length
+      : 0;
     // True when every outline has materialized into a scene and nothing is
     // currently generating — signals the classroom has finished and the user
     // can see a completion page. Comparing scenes.length === outlines.length
@@ -941,9 +951,13 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     // finished deck (e.g. a deleted slide, leaving outlines.length > scenes)
     // still reads as complete.
     const isCourseComplete =
-      generationComplete ||
-      (outlines.length > 0 && scenes.length === outlines.length && generatingOutlines.length === 0);
-    const canAdvanceToPendingSlot = hasNextPending || isCourseComplete;
+      demoLockedCount === 0 &&
+      (generationComplete ||
+        (outlines.length > 0 &&
+          scenes.length === outlines.length &&
+          generatingOutlines.length === 0));
+    const canAdvanceToPendingSlot =
+      demoLockedCount === 0 && (hasNextPending || isCourseComplete);
 
     // previous scene (gated)
     const handlePreviousScene = useCallback(() => {

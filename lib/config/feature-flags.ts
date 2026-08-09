@@ -7,8 +7,57 @@
  * treated as disabled.
  */
 
+import type { SceneOutline } from '@/lib/types/generation';
+
 function readBoolean(envValue: string | undefined): boolean {
   return envValue === 'true' || envValue === '1';
+}
+
+/**
+ * How many scenes get full content / actions / TTS / media in demo mode.
+ * Remaining outline titles stay visible but locked (not generated).
+ */
+export const DEMO_FULL_SCENE_COUNT = 2;
+
+/**
+ * Demo subdomain / prospect mode. Primary activation is env
+ * (`NEXT_PUBLIC_DEMO_MODE` or server `DEMO_MODE`). As a convenience, a
+ * hostname containing `demo` also activates on the client when env is unset.
+ * Default OFF — production is unaffected.
+ */
+export function isDemoMode(): boolean {
+  if (readBoolean(process.env.NEXT_PUBLIC_DEMO_MODE) || readBoolean(process.env.DEMO_MODE)) {
+    return true;
+  }
+  if (typeof window !== 'undefined') {
+    return window.location.hostname.toLowerCase().includes('demo');
+  }
+  return false;
+}
+
+/** Sorted outline slice that may receive full scene generation in demo. */
+export function getDemoUnlockedOutlines(outlines: SceneOutline[]): SceneOutline[] {
+  return [...outlines].sort((a, b) => a.order - b.order).slice(0, DEMO_FULL_SCENE_COUNT);
+}
+
+/** Outline titles kept visible but never fully generated in demo mode. */
+export function getDemoLockedOutlines(
+  outlines: SceneOutline[],
+  completedOrders?: ReadonlySet<number>,
+): SceneOutline[] {
+  if (!isDemoMode()) return [];
+  const unlockedOrders = new Set(getDemoUnlockedOutlines(outlines).map((o) => o.order));
+  return [...outlines]
+    .sort((a, b) => a.order - b.order)
+    .filter((o) => !unlockedOrders.has(o.order))
+    .filter((o) => !completedOrders || !completedOrders.has(o.order));
+}
+
+/** True when this outline is beyond the demo full-scene budget. */
+export function isDemoLockedOutline(outline: SceneOutline, allOutlines: SceneOutline[]): boolean {
+  if (!isDemoMode()) return false;
+  const unlockedOrders = new Set(getDemoUnlockedOutlines(allOutlines).map((o) => o.order));
+  return !unlockedOrders.has(outline.order);
 }
 
 /**

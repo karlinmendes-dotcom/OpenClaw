@@ -32,6 +32,13 @@ import {
   withGenerationRetry,
   type GenerationRetryOptions,
 } from '@/lib/generation/generation-retry';
+import {
+  DEMO_FULL_SCENE_COUNT,
+  getDemoLockedOutlines,
+  getDemoUnlockedOutlines,
+  isDemoLockedOutline,
+  isDemoMode,
+} from '@/lib/config/feature-flags';
 
 const log = createLogger('SceneGenerator');
 
@@ -462,22 +469,46 @@ export function useSceneGenerator(options: UseSceneGeneratorOptions = {}) {
         .filter((o) => !completedOrders.has(o.order))
         .sort((a, b) => a.order - b.order);
 
-      if (pending.length === 0) {
+      // Demo: only fully generate the first DEMO_FULL_SCENE_COUNT outlines.
+      // Remaining titles stay locked placeholders (no content/actions/TTS/media).
+      const demoMode = isDemoMode();
+      const unlockedOrders = demoMode
+        ? new Set(getDemoUnlockedOutlines(outlines).map((o) => o.order))
+        : null;
+      const toGenerate = unlockedOrders
+        ? pending.filter((o) => unlockedOrders.has(o.order))
+        : pending;
+      const demoLocked = demoMode ? getDemoLockedOutlines(outlines, completedOrders) : [];
+
+      if (toGenerate.length === 0) {
         store.getState().setGenerationStatus('completed');
         store.getState().setGeneratingOutlines([]);
+        // Demo with locked leftovers still counts as "done" so classroom won't
+        // resume unpaid full-scene work on refresh.
         store.getState().setGenerationComplete(true);
+        if (demoMode && demoLocked.length > 0) {
+          log.info(
+            `Demo mode: stopping after ${DEMO_FULL_SCENE_COUNT} full scenes; ${demoLocked.length} locked`,
+          );
+        }
         options.onComplete?.();
         generatingRef.current = false;
         return;
       }
 
-      store.getState().setGeneratingOutlines(pending);
+      store.getState().setGeneratingOutlines(toGenerate);
 
-      // Launch media generation in parallel — does not block content/action generation
+      // Launch media generation in parallel — does not block content/action generation.
+      // Demo: only request media for unlocked outlines.
       mediaAbortRef.current = new AbortController();
-      generateMediaForOutlines(outlines, stage.id, mediaAbortRef.current.signal).catch((err) => {
-        log.warn('Media generation error:', err);
-      });
+      const mediaOutlines = unlockedOrders
+        ? outlines.filter((o) => unlockedOrders.has(o.order))
+        : outlines;
+      generateMediaForOutlines(mediaOutlines, stage.id, mediaAbortRef.current.signal).catch(
+        (err) => {
+          log.warn('Media generation error:', err);
+        },
+      );
 
       // Get previousSpeeches from last completed scene
       let previousSpeeches: string[] = [];
@@ -499,7 +530,7 @@ export function useSceneGenerator(options: UseSceneGeneratorOptions = {}) {
         // never spawn an unbounded fetch fan-out.
         Math.floor(useSettingsStore.getState().parallelSceneConcurrency ?? 0),
       );
-      const useParallelContent = parallelConcurrency > 1 && pending.length > 1;
+      const useParallelContent = parallelConcurrency > 1 && toGenerate.length > 1;
 
       // Pipelined generation loop (#572). When parallelism is on, scene *content*
       // fetches are kicked off up front with bounded concurrency (lazyBoundedMap)
@@ -533,7 +564,7 @@ export function useSceneGenerator(options: UseSceneGeneratorOptions = {}) {
         const contentPromises = useParallelContent
           ? new Map(
               lazyBoundedMap(
-                pending,
+                toGenerate,
                 parallelConcurrency,
                 async (outline): Promise<SceneContentResult> => {
                   options.onPhaseChange?.('content', outline);
@@ -550,13 +581,13 @@ export function useSceneGenerator(options: UseSceneGeneratorOptions = {}) {
                   shouldContinue: () =>
                     !abortRef.current && store.getState().generationEpoch === startEpoch,
                 },
-              ).map((promise, i) => [pending[i].id, promise] as const),
+              ).map((promise, i) => [toGenerate[i].id, promise] as const),
             )
           : null;
 
         let pausedByFailureOrAbort = false;
         let hadContentFailure = false;
-        for (const outline of pending) {
+        for (const outline of toGenerate) {
           if (abortRef.current || store.getState().generationEpoch !== startEpoch) {
             store.getState().setGenerationStatus('paused');
             pausedByFailureOrAbort = true;
@@ -720,6 +751,12 @@ export function useSceneGenerator(options: UseSceneGeneratorOptions = {}) {
       const outline = state.failedOutlines.find((o) => o.id === outlineId);
       const params = lastParamsRef.current;
       if (!outline || !state.stage || !params) return;
+
+      // Demo: never fully generate locked outline titles (token budget).
+      if (isDemoLockedOutline(outline, state.outlines)) {
+        log.info(`Demo mode: refusing retry for locked outline "${outline.title}"`);
+        return;
+      }
 
       // Regen-lock (#571): never silently replace a scene that is open in
       // edit mode. Failed outlines have no completed scene yet so this is

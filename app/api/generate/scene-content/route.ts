@@ -24,7 +24,7 @@ import { createLogger } from '@/lib/logger';
 import { apiError, apiSuccess } from '@/lib/server/api-response';
 import { llmApiError } from '@/lib/server/llm-error-response';
 import { resolveModelFromRequest } from '@/lib/server/resolve-model';
-import { resolveVocationalActive } from '@/lib/config/feature-flags';
+import { isDemoLockedOutline, resolveVocationalActive } from '@/lib/config/feature-flags';
 import { sortDocumentImagesForVision } from '@/lib/document/bundle';
 
 const log = createLogger('Scene Content API');
@@ -75,6 +75,11 @@ export async function POST(req: NextRequest) {
     }
     if (!stageId) {
       return apiError('MISSING_REQUIRED_FIELD', 400, 'stageId is required');
+    }
+
+    // Demo defense-in-depth: refuse full scene content beyond the unlocked budget.
+    if (isDemoLockedOutline(rawOutline, allOutlines)) {
+      return apiError('FORBIDDEN', 403, 'Demo mode only generates the first two scenes fully');
     }
 
     const outline: SceneOutline = { ...rawOutline };

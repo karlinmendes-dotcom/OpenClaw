@@ -26,6 +26,11 @@ import {
   generateAndStoreTTS,
 } from '@/lib/hooks/use-scene-generator';
 import { isAbortError } from '@/lib/generation/generation-retry';
+import {
+  DEMO_FULL_SCENE_COUNT,
+  getDemoUnlockedOutlines,
+  isDemoMode,
+} from '@/lib/config/feature-flags';
 import { FOREGROUND_SCENE_RETRY_OPTIONS } from './foreground-retry';
 import {
   loadImageMapping,
@@ -1142,110 +1147,142 @@ function GenerationPreviewContent() {
           ? `Student: ${currentSession.requirements.userNickname || 'Unknown'}${currentSession.requirements.userBio ? ` — ${currentSession.requirements.userBio}` : ''}`
           : undefined;
 
-      // Generate ONLY the first scene
-      store.setGeneratingOutlines(outlines);
+      // Production: generate ONLY the first scene; classroom fills the rest.
+      // Demo: generate the first DEMO_FULL_SCENE_COUNT scenes here so the
+      // prospect lands in a classroom with 2 playable slides + locked titles.
+      const demoMode = isDemoMode();
+      const outlinesToGenerate = demoMode
+        ? getDemoUnlockedOutlines(outlines)
+        : outlines.slice(0, 1);
+      const unlockedOrders = new Set(outlinesToGenerate.map((o) => o.order));
 
-      const firstOutline = outlines[0];
-
-      // Step 2: Generate content (currentStepIndex is already 2)
-      const contentData = await fetchSceneContent(
-        {
-          outline: firstOutline,
-          allOutlines: outlines,
-          pdfImages: currentSession.pdfImages,
-          imageMapping,
-          stageInfo,
-          stageId: stage.id,
-          agents,
-          languageDirective,
-          requirements: currentSession.requirements,
-        },
-        signal,
-        FOREGROUND_SCENE_RETRY_OPTIONS,
+      store.setGeneratingOutlines(
+        demoMode ? outlines.filter((o) => unlockedOrders.has(o.order)) : outlines,
       );
 
-      if (!contentData.success || !contentData.content) {
-        throw new Error(sceneGenerationErrorMessage(contentData));
-      }
+      let previousSpeeches: string[] = [];
+      let firstSceneId: string | null = null;
 
-      // Generate actions (activate actions step indicator)
-      const actionsStepIdx = activeSteps.findIndex((s) => s.id === 'actions');
-      setCurrentStepIndex(actionsStepIdx >= 0 ? actionsStepIdx : currentStepIndex + 1);
+      for (let i = 0; i < outlinesToGenerate.length; i++) {
+        const outline = outlinesToGenerate[i];
 
-      const data = await fetchSceneActions(
-        {
-          outline: contentData.effectiveOutline || firstOutline,
-          allOutlines: outlines,
-          content: contentData.content,
-          stageId: stage.id,
-          agents,
-          previousSpeeches: [],
-          userProfile,
-          languageDirective,
-        },
-        signal,
-        FOREGROUND_SCENE_RETRY_OPTIONS,
-      );
-
-      if (!data.success || !data.scene) {
-        throw new Error(sceneGenerationErrorMessage(data));
-      }
-      const firstScene = data.scene;
-
-      // Generate TTS for first scene (part of actions step — blocking)
-      if (
-        settings.ttsEnabled &&
-        settings.ttsProviderId !== 'browser-native-tts' &&
-        isTTSProviderEnabled(
-          settings.ttsProviderId,
-          settings.ttsProvidersConfig?.[settings.ttsProviderId],
-        )
-      ) {
-        const speechActions = (firstScene.actions || []).filter(
-          (a: {
-            id: string;
-            type: string;
-            text?: string;
-          }): a is {
-            id: string;
-            type: 'speech';
-            text: string;
-            audioId?: string;
-          } => a.type === 'speech' && !!a.text,
+        // Step 2: Generate content (currentStepIndex is already 2 for first)
+        const contentData = await fetchSceneContent(
+          {
+            outline,
+            allOutlines: outlines,
+            pdfImages: currentSession.pdfImages,
+            imageMapping,
+            stageInfo,
+            stageId: stage.id,
+            agents,
+            languageDirective,
+            requirements: currentSession.requirements,
+          },
+          signal,
+          FOREGROUND_SCENE_RETRY_OPTIONS,
         );
 
-        let ttsFailCount = 0;
-        for (const action of speechActions) {
-          const audioId = `tts_${action.id}`;
-          action.audioId = audioId;
-          try {
-            await generateAndStoreTTS(
-              audioId,
-              action.text,
-              languageDirective,
-              signal,
-              FOREGROUND_SCENE_RETRY_OPTIONS,
-            );
-          } catch (err) {
-            if (isAbortError(err)) throw err;
+        if (!contentData.success || !contentData.content) {
+          throw new Error(sceneGenerationErrorMessage(contentData));
+        }
 
-            log.warn(`[TTS] Failed for ${audioId}:`, err);
-            ttsFailCount++;
+        // Generate actions (activate actions step indicator)
+        const actionsStepIdx = activeSteps.findIndex((s) => s.id === 'actions');
+        setCurrentStepIndex(actionsStepIdx >= 0 ? actionsStepIdx : currentStepIndex + 1);
+
+        const data = await fetchSceneActions(
+          {
+            outline: contentData.effectiveOutline || outline,
+            allOutlines: outlines,
+            content: contentData.content,
+            stageId: stage.id,
+            agents,
+            previousSpeeches,
+            userProfile,
+            languageDirective,
+          },
+          signal,
+          FOREGROUND_SCENE_RETRY_OPTIONS,
+        );
+
+        if (!data.success || !data.scene) {
+          throw new Error(sceneGenerationErrorMessage(data));
+        }
+        const scene = data.scene;
+
+        // Generate TTS for scene (part of actions step — blocking)
+        if (
+          settings.ttsEnabled &&
+          settings.ttsProviderId !== 'browser-native-tts' &&
+          isTTSProviderEnabled(
+            settings.ttsProviderId,
+            settings.ttsProvidersConfig?.[settings.ttsProviderId],
+          )
+        ) {
+          const speechActions = (scene.actions || []).filter(
+            (a: {
+              id: string;
+              type: string;
+              text?: string;
+            }): a is {
+              id: string;
+              type: 'speech';
+              text: string;
+              audioId?: string;
+            } => a.type === 'speech' && !!a.text,
+          );
+
+          let ttsFailCount = 0;
+          for (const action of speechActions) {
+            const audioId = `tts_s${scene.order}_${action.id}`;
+            action.audioId = audioId;
+            try {
+              await generateAndStoreTTS(
+                audioId,
+                action.text,
+                languageDirective,
+                signal,
+                FOREGROUND_SCENE_RETRY_OPTIONS,
+              );
+            } catch (err) {
+              if (isAbortError(err)) throw err;
+
+              log.warn(`[TTS] Failed for ${audioId}:`, err);
+              ttsFailCount++;
+            }
+          }
+
+          if (ttsFailCount > 0 && speechActions.length > 0) {
+            throw new Error(t('generation.speechFailed'));
           }
         }
 
-        if (ttsFailCount > 0 && speechActions.length > 0) {
-          throw new Error(t('generation.speechFailed'));
-        }
+        store.addScene(scene);
+        if (!firstSceneId) firstSceneId = scene.id;
+        previousSpeeches = data.previousSpeeches || [];
       }
 
-      // Add scene to store and navigate
-      store.addScene(firstScene);
-      store.setCurrentSceneId(firstScene.id);
+      if (firstSceneId) {
+        store.setCurrentSceneId(firstSceneId);
+      }
 
-      // Set remaining outlines as skeleton placeholders
-      const remaining = outlines.filter((o) => o.order !== firstScene.order);
-      store.setGeneratingOutlines(remaining);
+      const completedOrders = new Set(
+        useStageStore.getState().scenes.map((s) => s.order),
+      );
+      if (demoMode) {
+        // Demo is finished after the unlocked scenes — lock the rest and do not
+        // let classroom resume full generation.
+        store.setGeneratingOutlines([]);
+        store.setGenerationComplete(true);
+        log.info(
+          `Demo mode: generated ${Math.min(DEMO_FULL_SCENE_COUNT, outlines.length)} full scenes; remaining locked`,
+        );
+      } else {
+        // Set remaining outlines as skeleton placeholders
+        const remaining = outlines.filter((o) => !completedOrders.has(o.order));
+        store.setGeneratingOutlines(remaining);
+      }
 
       // Store generation params for classroom to continue generation
       sessionStorage.setItem(

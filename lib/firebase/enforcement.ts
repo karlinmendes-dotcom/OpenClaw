@@ -29,6 +29,7 @@ export function isAuthEnforced(): boolean {
 /** Routes reachable without a session, so users can actually sign in. */
 export const PUBLIC_PATH_PREFIXES = [
   '/login',
+  '/marketing',
   '/api/auth/',
   '/api/health',
   '/api/access-code/',

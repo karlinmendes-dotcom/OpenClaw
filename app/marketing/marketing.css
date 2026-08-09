@@ -1,0 +1,113 @@
+.mk-root {
+  --mk-ink: #14202b;
+  --mk-ink-soft: #3a4a57;
+  --mk-paper: #f3f5f2;
+  --mk-mist: #e4ebe6;
+  --mk-deep: #0e171f;
+  --mk-thread: #b8862d;
+  --mk-thread-soft: #d4a84b;
+  --mk-signal: #2f6a5c;
+  --mk-signal-soft: #3f8a78;
+  --mk-line: rgba(20, 32, 43, 0.12);
+  --mk-elevated: rgba(255, 255, 255, 0.72);
+
+  color: var(--mk-ink);
+  background: var(--mk-paper);
+  color-scheme: light;
+  font-family: var(--font-mk-body), ui-sans-serif, sans-serif;
+  min-height: 100dvh;
+}
+
+.mk-root * {
+  box-sizing: border-box;
+}
+
+.mk-display {
+  font-family: var(--font-mv-display), var(--font-mk-body), sans-serif;
+  letter-spacing: -0.03em;
+}
+
+.mk-atmosphere {
+  background:
+    radial-gradient(ellipse 80% 55% at 15% 10%, rgba(47, 106, 92, 0.14), transparent 55%),
+    radial-gradient(ellipse 70% 50% at 90% 0%, rgba(184, 134, 45, 0.16), transparent 50%),
+    linear-gradient(165deg, #eef3ef 0%, #f3f5f2 42%, #e7ece8 100%);
+}
+
+.mk-section-alt {
+  background:
+    linear-gradient(180deg, rgba(228, 235, 230, 0.65), rgba(243, 245, 242, 0.95)),
+    repeating-linear-gradient(
+      -12deg,
+      transparent,
+      transparent 18px,
+      rgba(20, 32, 43, 0.015) 18px,
+      rgba(20, 32, 43, 0.015) 19px
+    );
+}
+
+.mk-thread-stroke {
+  stroke-dasharray: 1200;
+  stroke-dashoffset: 1200;
+  animation: mk-draw-thread 2.4s ease-out forwards;
+}
+
+@keyframes mk-draw-thread {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.mk-float {
+  animation: mk-float 8s ease-in-out infinite;
+}
+
+@keyframes mk-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+.mk-nav-scrolled {
+  background: rgba(243, 245, 242, 0.88);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--mk-line);
+}
+
+.mk-btn-primary {
+  background: var(--mk-ink);
+  color: #f7f8f6;
+  transition: background 180ms ease, transform 180ms ease;
+}
+
+.mk-btn-primary:hover {
+  background: var(--mk-signal);
+  transform: translateY(-1px);
+}
+
+.mk-btn-secondary {
+  border: 1.5px solid rgba(20, 32, 43, 0.22);
+  color: var(--mk-ink);
+  background: transparent;
+  transition: border-color 180ms ease, color 180ms ease, background 180ms ease;
+}
+
+.mk-btn-secondary:hover {
+  border-color: var(--mk-signal);
+  color: var(--mk-signal);
+  background: rgba(47, 106, 92, 0.06);
+}
+
+.mk-box {
+  border: 1px solid rgba(47, 106, 92, 0.22);
+  background: linear-gradient(135deg, rgba(47, 106, 92, 0.08), rgba(184, 134, 45, 0.08));
+}
+
+.mk-highlight {
+  background: linear-gradient(120deg, rgba(184, 134, 45, 0.18), rgba(47, 106, 92, 0.12));
+  border-left: 3px solid var(--mk-thread);
+}

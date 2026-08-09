@@ -14,6 +14,7 @@ import { LanguageSwitcher } from '../language-switcher';
 import { SettingsDialog } from '../settings';
 import { useAuth } from '@/lib/hooks/use-auth';
 import { canConfigureAi } from '@/lib/firebase/roles';
+import { isDemoMode } from '@/lib/config/feature-flags';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -50,8 +51,10 @@ export function HeaderControls({
   const { t } = useI18n();
   const { theme, setTheme } = useTheme();
   const { user, enabled: authEnabled } = useAuth();
-  const showAiSettings = !authEnabled || canConfigureAi(user);
-  const showLanguageSwitcher = !authEnabled || (user != null && user.role !== 'learner');
+  const demoMode = isDemoMode();
+  const showAiSettings = !authEnabled || canConfigureAi(user) || demoMode;
+  const showLanguageSwitcher =
+    !authEnabled || demoMode || (user != null && user.role !== 'learner');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const compact = variant === 'compact';
 

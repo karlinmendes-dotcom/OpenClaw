@@ -12,6 +12,7 @@ import {
   AlertCircle,
   RefreshCw,
   Trophy,
+  Lock,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SlideThumbnail } from '@/components/slide-renderer/SlideThumbnail';
@@ -20,6 +21,7 @@ import { useStageStore, useCanvasStore } from '@/lib/store';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { SceneType, SlideContent, InteractiveContent } from '@/lib/types/stage';
 import { PENDING_SCENE_ID } from '@/lib/store/stage';
+import { getDemoLockedOutlines, isDemoMode } from '@/lib/config/feature-flags';
 
 interface SceneSidebarProps {
   readonly collapsed: boolean;
@@ -42,11 +44,23 @@ export function SceneSidebar({
 }: SceneSidebarProps) {
   const { t } = useI18n();
   const router = useRouter();
-  const { scenes, currentSceneId, setCurrentSceneId, generatingOutlines, generationStatus } =
-    useStageStore();
+  const {
+    scenes,
+    currentSceneId,
+    setCurrentSceneId,
+    generatingOutlines,
+    generationStatus,
+    outlines,
+  } = useStageStore();
   const failedOutlines = useStageStore.use.failedOutlines();
   const viewportSize = useCanvasStore.use.viewportSize();
   const viewportRatio = useCanvasStore.use.viewportRatio();
+  const demoLockedOutlines = isDemoMode()
+    ? getDemoLockedOutlines(
+        outlines,
+        new Set(scenes.map((s) => s.order)),
+      ).filter((o) => !generatingOutlines.some((g) => g.id === o.id))
+    : [];
 
   const [retryingOutlineId, setRetryingOutlineId] = useState<string | null>(null);
 
@@ -335,20 +349,20 @@ export function SceneSidebar({
             );
           })}
 
-          {/* Single placeholder for the next generating page (clickable) */}
-          {generatingOutlines.length > 0 &&
-            (() => {
-              const outline = generatingOutlines[0];
+          {/* Generating placeholders — demo shows every unlocked-in-flight title;
+              production keeps a single next-page placeholder. */}
+          {(isDemoMode() ? generatingOutlines : generatingOutlines.slice(0, 1)).map(
+            (outline, genIndex) => {
               const isFailed = failedOutlines.some((f) => f.id === outline.id);
               const isRetrying = retryingOutlineId === outline.id;
               const isPaused = generationStatus === 'paused';
-              const isActive = currentSceneId === PENDING_SCENE_ID;
+              const isActive = currentSceneId === PENDING_SCENE_ID && genIndex === 0;
 
               return (
                 <div
                   key={`generating-${outline.id}`}
                   onClick={() => {
-                    if (isFailed) return;
+                    if (isFailed || genIndex > 0) return;
                     if (onSceneSelect) {
                       onSceneSelect(PENDING_SCENE_ID);
                     } else {
@@ -357,7 +371,7 @@ export function SceneSidebar({
                   }}
                   className={cn(
                     'group relative rounded-lg flex flex-col gap-1 p-1.5 transition-all duration-200',
-                    isFailed
+                    isFailed || genIndex > 0
                       ? 'opacity-100 cursor-default'
                       : 'cursor-pointer hover:bg-muted/60',
                     !isFailed && !isActive && 'opacity-60',
@@ -377,7 +391,7 @@ export function SceneSidebar({
                             : 'bg-muted text-muted-foreground/70',
                         )}
                       >
-                        {scenes.length + 1}
+                        {scenes.length + genIndex + 1}
                       </span>
                       <span
                         className={cn(
@@ -455,11 +469,43 @@ export function SceneSidebar({
                   </div>
                 </div>
               );
-            })()}
+            },
+          )}
+
+          {/* Demo: remaining outline titles stay visible but locked */}
+          {demoLockedOutlines.map((outline, lockIndex) => (
+            <div
+              key={`demo-locked-${outline.id}`}
+              className="group relative rounded-lg flex flex-col gap-1 p-1.5 transition-all duration-200 opacity-55 cursor-not-allowed"
+              title={t('stage.demoLockedHint')}
+              aria-disabled="true"
+            >
+              <div className="flex justify-between items-center px-2 pt-0.5">
+                <div className="flex items-center gap-2 max-w-full min-w-0">
+                  <span className="text-[10px] font-black w-4 h-4 rounded-full flex items-center justify-center shrink-0 bg-muted text-muted-foreground/70">
+                    {scenes.length + generatingOutlines.length + lockIndex + 1}
+                  </span>
+                  <span className="text-xs font-bold truncate text-muted-foreground/70">
+                    {outline.title}
+                  </span>
+                  <Lock className="w-3 h-3 shrink-0 text-muted-foreground/60" aria-hidden />
+                </div>
+              </div>
+              <div className="relative aspect-video w-full rounded overflow-hidden ring-1 bg-muted/80 ring-black/5 dark:ring-white/5">
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-2">
+                  <Lock className="w-4 h-4 text-muted-foreground/50" />
+                  <span className="text-[9px] font-medium text-muted-foreground/70 text-center">
+                    {t('stage.demoLocked')}
+                  </span>
+                </div>
+              </div>
+            </div>
+          ))}
 
           {/* Course-complete placeholder (shown when outline is exhausted) */}
           {isCourseComplete &&
             generatingOutlines.length === 0 &&
+            demoLockedOutlines.length === 0 &&
             (() => {
               const isActive = currentSceneId === PENDING_SCENE_ID;
               return (

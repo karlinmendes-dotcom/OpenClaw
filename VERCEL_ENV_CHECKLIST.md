@@ -62,6 +62,26 @@ Sin esto, los admins no podrán generar rutas nuevas (learners solo consumen asi
 | `LOG_LEVEL` | `info` / `debug` |
 | `ALLOW_LOCAL_NETWORKS` | **no** en Vercel público |
 
+## 7. Demo subdomain (prospectos)
+
+Misma codebase. Activa demo en un proyecto Vercel aparte **o** en el mismo proyecto solo en el entorno del subdominio.
+
+| Variable | Valor | Notas |
+|----------|-------|-------|
+| `NEXT_PUBLIC_DEMO_MODE` | `true` | Flag principal (build-time). **No** poner en producción. |
+| `DEMO_MODE` | `true` | Opcional server-side (APIs rechazan scene-content/actions index ≥ 2). |
+
+### Cómo adjuntar el subdominio
+
+1. Crea un proyecto Vercel apuntando al mismo repo (recomendado: aislamiento de env) **o** usa el mismo proyecto con un dominio `demo.…`.
+2. En ese proyecto/entorno: Domains → añade `demo.tudominio.com` (o el subdominio de Vercel).
+3. En Environment Variables de **ese** proyecto/entorno: `NEXT_PUBLIC_DEMO_MODE=true` (+ `DEMO_MODE=true` si quieres el guard de API).
+4. Redeploy (las `NEXT_PUBLIC_*` se inlinan en el build).
+5. Firebase → Authentication → Authorized domains: añade el host demo.
+6. Los prospects necesitan login (cualquier rol, incluido `learner`). No hay guest auto-provisioning.
+
+Comportamiento: outline completo (títulos) → solo **2** diapositivas con contenido/TTS/media → el resto se muestra bloqueado en el sidebar.
+
 ---
 
 ## Post-deploy (Firebase Console)

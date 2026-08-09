@@ -27,6 +27,7 @@ import { createLogger } from '@/lib/logger';
 import { apiError, apiSuccess } from '@/lib/server/api-response';
 import { llmApiError } from '@/lib/server/llm-error-response';
 import { resolveModelFromRequest } from '@/lib/server/resolve-model';
+import { isDemoLockedOutline } from '@/lib/config/feature-flags';
 
 const log = createLogger('Scene Actions API');
 
@@ -77,6 +78,11 @@ export async function POST(req: NextRequest) {
     }
     if (!stageId) {
       return apiError('MISSING_REQUIRED_FIELD', 400, 'stageId is required');
+    }
+
+    // Demo defense-in-depth: refuse actions for locked outline titles.
+    if (isDemoLockedOutline(outline, allOutlines)) {
+      return apiError('FORBIDDEN', 403, 'Demo mode only generates the first two scenes fully');
     }
 
     // ── Model resolution from request headers/body ──

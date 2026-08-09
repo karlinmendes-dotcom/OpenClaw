@@ -30,6 +30,7 @@ import { GenerationToolbar } from '@/components/generation/generation-toolbar';
 import { useTheme } from '@/lib/hooks/use-theme';
 import { useAuth } from '@/lib/hooks/use-auth';
 import { canAccessAdmin, canConfigureAi, canReadClientDashboards } from '@/lib/firebase/roles';
+import { isDemoMode } from '@/lib/config/feature-flags';
 import { nanoid } from 'nanoid';
 import { deleteDocumentBlob, storeDocumentBlob } from '@/lib/utils/image-storage';
 import { normalizeDocumentMimeType } from '@/lib/document/mime';
@@ -83,12 +84,16 @@ function HomePage() {
   const { theme, setTheme } = useTheme();
   const router = useRouter();
   const { user, enabled: authEnabled, loading: authLoading, signOut } = useAuth();
-  const showAiSettings = !authEnabled || canConfigureAi(user);
+  const demoMode = isDemoMode();
+  // Demo: any logged-in role (including learner) can use free-request generation
+  // when providers are configured server-side / in settings.
+  const showAiSettings = !authEnabled || canConfigureAi(user) || demoMode;
   const showAdmin = authEnabled && canAccessAdmin(user);
   const showDashboard = authEnabled && Boolean(user);
   const showTeamDashboard =
     authEnabled && Boolean(user?.clientId && canReadClientDashboards(user, user.clientId));
-  const isLearnerView = authEnabled && user?.role === 'learner';
+  const isLearnerView = authEnabled && user?.role === 'learner' && !demoMode;
+  const showFreeRequest = demoMode ? Boolean(!authEnabled || user) : !isLearnerView;
   const [form, setForm] = useState<FormState>(initialFormState);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<
@@ -571,6 +576,23 @@ function HomePage() {
           {t('home.slogan')}
         </motion.p>
 
+        {demoMode && (
+          <motion.div
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.22 }}
+            className="mb-8 w-full max-w-lg rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-center"
+            role="status"
+          >
+            <p className="text-sm font-semibold text-amber-900 dark:text-amber-100">
+              {t('home.demoBannerTitle')}
+            </p>
+            <p className="mt-1 text-xs text-amber-800/90 dark:text-amber-100/80">
+              {t('home.demoBannerHint')}
+            </p>
+          </motion.div>
+        )}
+
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -597,8 +619,11 @@ function HomePage() {
             />
           )}
 
-          {!isLearnerView && (
-            <FreeRequestPanel title={t('home.freeRequestTitle')} hint={t('home.freeRequestHint')}>
+          {showFreeRequest && (
+            <FreeRequestPanel
+              title={demoMode ? t('home.demoFreeRequestTitle') : t('home.freeRequestTitle')}
+              hint={demoMode ? t('home.demoFreeRequestHint') : t('home.freeRequestHint')}
+            >
               <div className="rounded-xl border border-border bg-card/80 overflow-hidden">
                 <div className="px-3 pt-3">
                   <GreetingBar />

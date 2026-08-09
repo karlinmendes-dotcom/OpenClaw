@@ -25,7 +25,11 @@
     "searchPathsEmpty": "No paths match your search",
     "exportRouteMissing": "This path isn't available locally to export. Import it first or open it once.",
     "pathNotReady": "This path isn't ready to open yet.",
-    "needProvider": "Configure a model in Settings to start a path."
+    "needProvider": "Configure a model in Settings to start a path.",
+    "demoBannerTitle": "Demo — only 2 full slides",
+    "demoBannerHint": "Create context and request a learning path. The first two slides get full content, voice, and media; the rest stay locked (title only) to save tokens.",
+    "demoFreeRequestTitle": "Try the demo",
+    "demoFreeRequestHint": "Describe your context and generate a learning path. Only the first 2 slides will be playable."
   },
   "toolbar": {
     "pdfParser": "Parser",
@@ -181,6 +185,8 @@
     "confirmSwitchMessage": "A topic is currently in progress. Switching scenes will end the current topic. Are you sure?",
     "generatingNextPage": "Scene is being generated, please wait...",
     "courseComplete": "Course complete",
+    "demoLocked": "Locked (demo)",
+    "demoLockedHint": "Available in the full version of Ariadna",
     "fullscreen": "Fullscreen",
     "exitFullscreen": "Exit Fullscreen",
     "editCourse": "Edit course",

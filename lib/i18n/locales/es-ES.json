@@ -25,7 +25,11 @@
     "searchPathsEmpty": "Ninguna ruta coincide con tu búsqueda",
     "exportRouteMissing": "Esta ruta no está disponible localmente para exportar. Impórtala primero o ábrela una vez.",
     "pathNotReady": "Esta ruta aún no está lista para abrir.",
-    "needProvider": "Configura un modelo en Ajustes para iniciar una ruta."
+    "needProvider": "Configura un modelo en Ajustes para iniciar una ruta.",
+    "demoBannerTitle": "Demo — solo 2 diapositivas completas",
+    "demoBannerHint": "Puedes crear contexto y pedir una ruta. Las primeras dos diapositivas se generan con contenido, voz y media; el resto aparece bloqueado (solo título) para ahorrar tokens.",
+    "demoFreeRequestTitle": "Prueba la demo",
+    "demoFreeRequestHint": "Describe tu contexto y genera una ruta de aprendizaje. Solo las 2 primeras diapositivas serán reproducibles."
   },
   "toolbar": {
     "pdfParser": "Analizador",
@@ -181,6 +185,8 @@
     "confirmSwitchMessage": "Hay un tema en curso. Cambiar de escena terminará el tema actual. ¿Estás seguro?",
     "generatingNextPage": "La escena se está generando, por favor espera...",
     "courseComplete": "Curso completado",
+    "demoLocked": "Bloqueada (demo)",
+    "demoLockedHint": "Disponible en la versión completa de Ariadna",
     "fullscreen": "Pantalla completa",
     "exitFullscreen": "Salir de pantalla completa",
     "editCourse": "Editar curso",
