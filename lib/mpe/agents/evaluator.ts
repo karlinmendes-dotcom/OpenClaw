@@ -1,10 +1,27 @@
 /**
- * MPE Evaluator + Seguimiento (Agent 7) — minimal layer verdict + OCC write.
+ * Evaluador MPE post-sesión (veredictos de dominio + escritura OCC).
+ *
+ * Mapa de correlación:
+ * - Antes en el pipeline: diseño (Profiler→Investigator→Curator→Designer / prompts
+ *   `MPE_PROFILER`…`MPE_DESIGNER`) → ECA → `ecaToSceneOutlines` → generación OpenMAIC
+ *   → ejecución de la sesión por el aprendiz.
+ * - Este módulo (runtime): registra progreso por capa y agrega veredicto overall;
+ *   persiste eventos `domain_verdict` en OCC (`appendOccEvent`, fase `evaluating`).
+ * - Después: Auditor de transferencia (`auditor.ts`) lee eventos OCC (incl. estos
+ *   veredictos) y emite `transfer_signal` / `MpeTransferReport`.
+ * - No usa prompts `MPE_*` de diseño; opera sobre señales de sesión ya ocurridas.
  */
 
 import type { MpeDomainVerdict, MpeLayer } from '@/lib/mpe/types';
 import { appendOccEvent } from '@/lib/mpe/occ';
 
+/**
+ * Evalúa el progreso en una capa MPE (panorámica / conceptual / focal / integrativa).
+ * Normaliza `score` a [0,1], agenda recuperación si no hay mastery, y escribe OCC.
+ *
+ * @param input Sesión/stage, capa, mastered, score, notes; `scheduleRecoveryMs` opcional.
+ * @returns `MpeDomainVerdict` de la capa (antes → agregado overall / Auditor).
+ */
 export async function evaluateMpeLayerProgress(input: {
   sessionId: string;
   stageId: string;
@@ -41,6 +58,14 @@ export async function evaluateMpeLayerProgress(input: {
   return verdict;
 }
 
+/**
+ * Agrega veredictos por capa en un veredicto overall de dominio.
+ * Mastery global: todas las capas mastered y promedio ≥ 0.7; si no, agenda recuperación.
+ * También escribe evento OCC `domain_verdict` (layer `overall`).
+ *
+ * @param input Veredictos de capa previos (típicamente de `evaluateMpeLayerProgress`).
+ * @returns Veredicto overall (después → Auditor OCC).
+ */
 export async function evaluateMpeOverall(input: {
   sessionId: string;
   stageId: string;

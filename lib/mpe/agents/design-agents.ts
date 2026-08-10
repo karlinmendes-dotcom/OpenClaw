@@ -1,3 +1,20 @@
+/**
+ * Agentes MPE de diseño de contenido (Profiler → Investigator → Curator → Designer).
+ *
+ * Mapa de correlación:
+ * - Quién llama: `lib/mpe/orchestrator/design-graph.ts` (nodos LangGraph) invoca
+ *   `runProfilerAgent` → `runInvestigatorAgent` → `runCuratorAgent` → `runDesignerAgent`.
+ * - Prompts: `PROMPT_IDS.MPE_PROFILER` | `MPE_INVESTIGATOR` | `MPE_CURATOR` | `MPE_DESIGNER`
+ *   vía `buildPrompt` + `callLLM` (JSON). Si el LLM falla o el JSON es inválido, se usan
+ *   los `fallback*` correspondientes (misma forma de datos).
+ * - Orden del pipeline global:
+ *   requirement → Profiler → Investigator [posible HITL org] → Curator → Designer
+ *   → ECA → `ecaToSceneOutlines` → generación OpenMAIC (fuera) → Evaluator → Auditor.
+ * - Salida final de este módulo: `MpeEca` (blueprint pedagógico en 4 capas).
+ * - Después: el adaptador `eca-to-outlines.ts` materializa escenas; Evaluator/Auditor
+ *   operan en runtime/OCC, no aquí.
+ */
+
 import { nanoid } from 'nanoid';
 import type { LanguageModel } from 'ai';
 import { callLLM, type ThinkingConfig } from '@/lib/ai/llm';
@@ -9,6 +26,11 @@ import type {
   MpeResearchResult,
 } from '@/lib/mpe/types';
 
+/**
+ * Quita fences ``` / ```json del texto del LLM antes de parsear.
+ * @param text Respuesta cruda del modelo.
+ * @returns Texto limpio listo para `JSON.parse`.
+ */
 function stripCodeFences(text: string): string {
   let cleaned = text.trim();
   if (cleaned.startsWith('```')) {
@@ -17,6 +39,11 @@ function stripCodeFences(text: string): string {
   return cleaned.trim();
 }
 
+/**
+ * Intenta parsear un objeto JSON desde texto LLM (con o sin fences).
+ * Fallback: extrae el substring entre el primer `{` y el último `}`.
+ * @returns Objeto tipado o `null` si no se puede parsear.
+ */
 function parseJsonObject<T>(text: string): T | null {
   try {
     return JSON.parse(stripCodeFences(text)) as T;
@@ -34,6 +61,16 @@ function parseJsonObject<T>(text: string): T | null {
   }
 }
 
+/**
+ * Ejecuta un agente MPE genérico: carga prompt por ID, llama al LLM y parsea JSON.
+ * Usado internamente por Profiler / Investigator / Curator / Designer.
+ * @param promptId Clave en `PROMPT_IDS` (p. ej. `MPE_PROFILER`).
+ * @param variables Variables de plantilla del prompt.
+ * @param model Modelo de lenguaje.
+ * @param thinkingConfig Config opcional de thinking.
+ * @param source Etiqueta de telemetría para `callLLM`.
+ * @returns Objeto parseado o `null` si el prompt no existe o el JSON falla.
+ */
 async function runJsonAgent<T>(
   promptId: (typeof PROMPT_IDS)[keyof typeof PROMPT_IDS],
   variables: Record<string, string>,
@@ -56,6 +93,11 @@ async function runJsonAgent<T>(
   return parseJsonObject<T>(result.text);
 }
 
+/**
+ * Perfil de competencia mínimo cuando el Profiler LLM falla.
+ * @param requirement Texto del requerimiento de aprendizaje.
+ * @returns `MpeProfileResult` sintético (antes → Investigator).
+ */
 export function fallbackProfile(requirement: string): MpeProfileResult {
   return {
     competenceGap: `Actuar con criterio ante: ${requirement.slice(0, 160)}`,
@@ -66,6 +108,14 @@ export function fallbackProfile(requirement: string): MpeProfileResult {
   };
 }
 
+/**
+ * Evidencia de investigación mínima cuando el Investigator LLM falla.
+ * Puede marcar `requiresHitlOrg` si el PDF sugiere seguridad/compliance/ética.
+ * @param requirement Requerimiento original.
+ * @param pdfContent Material organizacional opcional.
+ * @param researchContext Contexto web/externo opcional.
+ * @returns `MpeResearchResult` (antes → HITL org opcional / Curator).
+ */
 export function fallbackResearch(
   requirement: string,
   pdfContent?: string,
@@ -112,6 +162,11 @@ export function fallbackResearch(
   };
 }
 
+/**
+ * Núcleo conceptual mínimo cuando el Curator LLM falla.
+ * @param requirement Requerimiento original.
+ * @returns `MpeConceptCore` (antes → Designer).
+ */
 export function fallbackConcept(requirement: string): MpeConceptCore {
   return {
     mentalModels: [`Modelo operativo para: ${requirement.slice(0, 80)}`],
@@ -122,6 +177,13 @@ export function fallbackConcept(requirement: string): MpeConceptCore {
   };
 }
 
+/**
+ * ECA completo de respaldo (4 capas: panorámica → conceptual → focal → integrativa)
+ * cuando el Designer LLM falla o no devuelve capas.
+ * Incluye escenas, reglas de intervención y roles de tutor.
+ * @param input Perfil + research + conceptCore ya resueltos aguas arriba.
+ * @returns `MpeEca` listo para `ecaToSceneOutlines` / HITL learner.
+ */
 export function fallbackEca(input: {
   requirement: string;
   profile: MpeProfileResult;
@@ -266,6 +328,12 @@ export function fallbackEca(input: {
   };
 }
 
+/**
+ * Agente 1 — Profiler (`PROMPT_IDS.MPE_PROFILER`).
+ * Diagnostica brecha de competencia, carga cognitiva y señales observables.
+ * Antes: `requirement` (+ perfil usuario / PDF / contexto). Después: Investigator.
+ * Si el JSON no trae `competenceGap`, usa `fallbackProfile`.
+ */
 export async function runProfilerAgent(
   input: {
     requirement: string;
@@ -292,6 +360,12 @@ export async function runProfilerAgent(
   return parsed?.competenceGap ? { ...fallbackProfile(input.requirement), ...parsed } : fallbackProfile(input.requirement);
 }
 
+/**
+ * Agente 2 — Investigator (`PROMPT_IDS.MPE_INVESTIGATOR`).
+ * Recopila evidencia (org/PDF/web), notas adversariales y flag HITL organizacional.
+ * Antes: `MpeProfileResult` del Profiler. Después: pause HITL org (orquestador) o Curator.
+ * Si no hay evidencia parseada, usa `fallbackResearch`.
+ */
 export async function runInvestigatorAgent(
   input: {
     requirement: string;
@@ -323,6 +397,12 @@ export async function runInvestigatorAgent(
   return fallbackResearch(input.requirement, input.pdfContent, input.researchContext);
 }
 
+/**
+ * Agente 3 — Curator (`PROMPT_IDS.MPE_CURATOR`).
+ * Condensa evidencia + perfil en núcleo conceptual enseñable (`MpeConceptCore`).
+ * Antes: profile + research (post-HITL org si aplicó). Después: Designer.
+ * Si no hay `mentalModels`, usa `fallbackConcept`.
+ */
 export async function runCuratorAgent(
   input: {
     requirement: string;
@@ -347,6 +427,12 @@ export async function runCuratorAgent(
     : fallbackConcept(input.requirement);
 }
 
+/**
+ * Agente 4 — Designer (`PROMPT_IDS.MPE_DESIGNER`).
+ * Diseña la Experiencia de Criterio Aplicado (ECA): capas, escenas, tutores, intervenciones.
+ * Antes: profile + research + conceptCore. Después: HITL learner / `ecaToSceneOutlines`.
+ * Mezcla respuesta LLM con `fallbackEca`; fuerza `profile` y `conceptCore` del input.
+ */
 export async function runDesignerAgent(
   input: {
     requirement: string;

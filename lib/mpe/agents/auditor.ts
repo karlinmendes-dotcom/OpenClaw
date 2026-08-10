@@ -1,11 +1,29 @@
 /**
- * MPE Auditor de Transferencia (Agent 8) — stub report from OCC events.
+ * Auditor de transferencia MPE — informe a partir de eventos OCC.
+ *
+ * Mapa de correlación:
+ * - Antes: pipeline de diseño (Profiler→Investigator→Curator→Designer, prompts
+ *   `MPE_*`) → ECA → outlines → generación OpenMAIC → sesión → Evaluator
+ *   (`evaluateMpeLayerProgress` / `evaluateMpeOverall`) escribiendo `domain_verdict`.
+ * - Este módulo: lee OCC (`listOccEvents` / `listOccEventsByStage`), construye
+ *   `MpeTransferReport` (proxies de exposición, comprensión, HITL) y registra
+ *   `transfer_signal` en fase `auditing`.
+ * - Es el cierre observable del ciclo MPE respecto a transferencia; no genera contenido.
+ * - Stub actual: heurísticas por conteo de eventos (no LLM).
  */
 
 import type { MpeTransferReport } from '@/lib/mpe/types';
 import type { OccEvent } from '@/lib/mpe/occ/types';
 import { appendOccEvent, listOccEvents, listOccEventsByStage } from '@/lib/mpe/occ';
 
+/**
+ * Construye un informe de transferencia síncrono a partir de eventos OCC ya cargados.
+ * Usa conteos de `layer_completed`, `domain_verdict` y HITL como proxies de impacto.
+ * `pilotReady` si hay ≥4 capas completadas y ≥1 veredicto.
+ *
+ * @param input `ecaId` + lista de eventos OCC de la sesión/stage.
+ * @returns `MpeTransferReport` (usado por `runTransferAudit` antes de persistir).
+ */
 export function buildTransferReportFromEvents(input: {
   ecaId: string;
   events: OccEvent[];
@@ -34,6 +52,13 @@ export function buildTransferReportFromEvents(input: {
   };
 }
 
+/**
+ * Ejecuta la auditoría de transferencia: carga eventos OCC, arma el reporte y
+ * lo persiste como `transfer_signal` (fase `auditing`).
+ *
+ * @param input Sesión (y opcionalmente stage) + `ecaId` a auditar.
+ * @returns Informe de transferencia persistido en OCC.
+ */
 export async function runTransferAudit(input: {
   sessionId: string;
   stageId?: string;

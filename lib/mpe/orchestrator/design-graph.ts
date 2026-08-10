@@ -1,6 +1,18 @@
 /**
- * Cerebro MPE design orchestrator (agents 1–5).
- * LangGraph-style state machine with HITL pause points.
+ * Orquestador MPE de diseño (LangGraph) — encadena los 4 agentes de creación.
+ *
+ * Mapa de correlación:
+ * - Nodos: `profiler` → `investigator` → [`curator` | END si HITL org] → `designer` → END.
+ * - Cada nodo llama a `lib/mpe/agents/design-agents.ts`:
+ *   Profiler (`MPE_PROFILER`) → Investigator (`MPE_INVESTIGATOR`) →
+ *   Curator (`MPE_CURATOR`) → Designer (`MPE_DESIGNER`).
+ * - HITL org: si `research.requiresHitlOrg` y `pauseForHitlOrg`, emite `hitl_org` y corta.
+ *   Reanudación: `runMpeDesignPipeline({ resumeFrom: 'curator', profile, research })`.
+ * - HITL learner: si `pauseForHitlLearner`, emite `hitl_learner` con el ECA (no `done`).
+ * - Pipeline global:
+ *   requirement → Profiler → Investigator [HITL org] → Curator → Designer → ECA
+ *   → `ecaToSceneOutlines` → generación OpenMAIC → Evaluator → Auditor.
+ * - Este archivo no materializa slides ni evalúa; solo produce estado + eventos de diseño.
  */
 
 import { Annotation, StateGraph, START, END } from '@langchain/langgraph';
@@ -24,6 +36,10 @@ import { createLogger } from '@/lib/logger';
 
 const log = createLogger('MPEOrchestrator');
 
+/**
+ * Eventos que el orquestador emite a consumidores (UI / API / telemetría).
+ * Permiten reaccionar a fases, HITL y al ECA final sin acoplarse al grafo interno.
+ */
 export type MpeDesignEvent =
   | { type: 'phase'; phase: MpePhase }
   | { type: 'profile'; data: MpeProfileResult }
@@ -35,6 +51,7 @@ export type MpeDesignEvent =
   | { type: 'done'; eca: MpeEca }
   | { type: 'error'; error: string };
 
+/** Estado anotado del grafo LangGraph (inputs + artefactos intermedios + eventos). */
 const MpeState = Annotation.Root({
   sessionId: Annotation<string>,
   requirement: Annotation<string>,
@@ -63,6 +80,11 @@ const MpeState = Annotation.Root({
 
 type MpeStateType = typeof MpeState.State;
 
+/**
+ * Nodo Profiler: primer paso del grafo.
+ * Invoca `runProfilerAgent` (prompt `MPE_PROFILER`) y emite eventos `phase` + `profile`.
+ * Después → `investigatorNode`.
+ */
 async function profilerNode(state: MpeStateType): Promise<Partial<MpeStateType>> {
   log.info(`[${state.sessionId}] profiling`);
   const profile = await runProfilerAgent(
@@ -83,6 +105,12 @@ async function profilerNode(state: MpeStateType): Promise<Partial<MpeStateType>>
   };
 }
 
+/**
+ * Nodo Investigator: investiga evidencia a partir del perfil.
+ * Invoca `runInvestigatorAgent` (`MPE_INVESTIGATOR`).
+ * Si requiere HITL org y no se omite, fase `hitl_org` y el grafo termina (ver `routeAfterResearch`).
+ * Después → Curator (o END).
+ */
 async function investigatorNode(state: MpeStateType): Promise<Partial<MpeStateType>> {
   log.info(`[${state.sessionId}] researching`);
   if (!state.profile) {
@@ -113,6 +141,11 @@ async function investigatorNode(state: MpeStateType): Promise<Partial<MpeStateTy
   return { phase: 'researching', research, events };
 }
 
+/**
+ * Nodo Curator: sintetiza núcleo conceptual.
+ * Invoca `runCuratorAgent` (`MPE_CURATOR`). Requiere profile + research.
+ * Después → `designerNode`. También se llama manualmente en `resumeFrom: 'curator'`.
+ */
 async function curatorNode(state: MpeStateType): Promise<Partial<MpeStateType>> {
   log.info(`[${state.sessionId}] curating`);
   if (!state.profile || !state.research) {
@@ -138,6 +171,11 @@ async function curatorNode(state: MpeStateType): Promise<Partial<MpeStateType>> 
   };
 }
 
+/**
+ * Nodo Designer: construye el ECA (blueprint de experiencia).
+ * Invoca `runDesignerAgent` (`MPE_DESIGNER`). Emite `eca` y luego `hitl_learner` o `done`.
+ * Después (fuera del grafo): `ecaToSceneOutlines` → generación OpenMAIC.
+ */
 async function designerNode(state: MpeStateType): Promise<Partial<MpeStateType>> {
   log.info(`[${state.sessionId}] designing ECA`);
   if (!state.profile || !state.research || !state.conceptCore) {
@@ -169,16 +207,26 @@ async function designerNode(state: MpeStateType): Promise<Partial<MpeStateType>>
   return { phase: 'done', eca, events };
 }
 
+/**
+ * Enrutado post-Investigator: error o HITL org → END; si no → `curator`.
+ */
 function routeAfterResearch(state: MpeStateType): string {
   if (state.phase === 'error') return END;
   if (state.phase === 'hitl_org') return END;
   return 'curator';
 }
 
+/**
+ * Enrutado post-Designer: siempre termina el grafo (HITL learner o done ya están en el estado).
+ */
 function routeAfterDesigner(state: MpeStateType): string {
   return END;
 }
 
+/**
+ * Compila el StateGraph LangGraph de diseño MPE (4 nodos + aristas condicionales).
+ * @returns Grafo compilado listo para `invoke` (usado por `runMpeDesignPipeline`).
+ */
 export function createMpeDesignGraph() {
   return new StateGraph(MpeState)
     .addNode('profiler', profilerNode)
@@ -198,6 +246,16 @@ export function createMpeDesignGraph() {
     .compile();
 }
 
+/**
+ * API de alto nivel del pipeline de diseño MPE.
+ *
+ * Flujo normal: START → profiler → investigator → curator → designer.
+ * Reanudación post-HITL org (`resumeFrom: 'curator'`): ejecuta curator + designer
+ * directamente (el grafo compilado siempre arranca en profiler).
+ *
+ * @param input Requerimiento, modelo, flags HITL y opcionalmente profile/research para resume.
+ * @returns Estado `MpeDesignState` + lista de `MpeDesignEvent` acumulados.
+ */
 export async function runMpeDesignPipeline(input: {
   sessionId: string;
   requirement: string;
