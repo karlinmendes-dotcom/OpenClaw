@@ -59,6 +59,7 @@ const MpeState = Annotation.Root({
   userBio: Annotation<string | undefined>,
   pdfContent: Annotation<string | undefined>,
   researchContext: Annotation<string | undefined>,
+  brandBrief: Annotation<string | undefined>,
   languageModel: Annotation<LanguageModel>,
   thinkingConfig: Annotation<ThinkingConfig | null>,
   skipHitlOrg: Annotation<boolean>,
@@ -191,6 +192,7 @@ async function designerNode(state: MpeStateType): Promise<Partial<MpeStateType>>
       profile: state.profile,
       research: state.research,
       conceptCore: state.conceptCore,
+      brandBrief: state.brandBrief,
     },
     state.languageModel,
     state.thinkingConfig,
@@ -263,6 +265,7 @@ export async function runMpeDesignPipeline(input: {
   userBio?: string;
   pdfContent?: string;
   researchContext?: string;
+  brandBrief?: string;
   languageModel: LanguageModel;
   thinkingConfig?: ThinkingConfig | null;
   /** Resume after org HITL — skip pause even if research asks for it. */
@@ -287,6 +290,7 @@ export async function runMpeDesignPipeline(input: {
       userBio: input.userBio,
       pdfContent: input.pdfContent,
       researchContext: input.researchContext,
+      brandBrief: input.brandBrief,
       languageModel: input.languageModel,
       thinkingConfig: input.thinkingConfig ?? null,
       skipHitlOrg: true,
@@ -345,6 +349,7 @@ export async function runMpeDesignPipeline(input: {
     userBio: input.userBio,
     pdfContent: input.pdfContent,
     researchContext: input.researchContext,
+    brandBrief: input.brandBrief,
     languageModel: input.languageModel,
     thinkingConfig: input.thinkingConfig ?? null,
     skipHitlOrg: input.skipHitlOrg ?? false,

@@ -24,6 +24,10 @@ function toDestination(path: LearningPathRecord): KnowledgeDestination {
     tags: path.tags,
     priority: path.priority,
     ...(path.classroomId ? { classroomId: path.classroomId } : {}),
+    ...(path.brandProfile ? { brandProfile: path.brandProfile } : {}),
+    ...(path.authoringExtractedText
+      ? { authoringExtractedText: path.authoringExtractedText }
+      : {}),
   };
 }
 

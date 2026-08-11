@@ -53,9 +53,9 @@ import type {
 } from './pipeline-types';
 import type { ThinkingConfig } from '@/lib/types/provider';
 import { createLogger } from '@/lib/logger';
-import { formatBrandProfileForPrompt } from '@/lib/types/brand';
+import { formatBrandProfileForPrompt, brandPromptColorVars } from '@/lib/types/brand';
+import { applyBrandColorsToElements, slideThemeFromBrand } from '@/lib/generation/brand-theme';
 import type { BrandProfile } from '@/lib/types/brand';
-import { slideThemeFromBrand } from '@/lib/generation/brand-theme';
 const log = createLogger('Generation');
 
 const INTERACTIVE_WIDGET_ACTIONS = [
@@ -102,6 +102,7 @@ export interface SceneActionsOptions {
   agents?: AgentInfo[];
   userProfile?: string;
   languageDirective?: string;
+  brandProfile?: BrandProfile | null;
 }
 
 // ==================== Backward Compatibility Helpers ====================
@@ -267,7 +268,7 @@ export async function generateSceneContent(
         brandProfile,
       );
     case 'quiz':
-      return generateQuizContent(outline, aiCall, languageDirective);
+      return generateQuizContent(outline, aiCall, languageDirective, brandProfile);
     case 'pbl':
       return generatePBLSceneContent(
         outline,
@@ -654,6 +655,18 @@ async function generateSlideContent(
 
   const teacherContext = formatTeacherPersonaForPrompt(agents);
   const brandContext = formatBrandProfileForPrompt(brandProfile);
+  const brandColors = brandPromptColorVars(brandProfile);
+  const introLayoutHint =
+    outline.role === 'intro' || outline.id === 'scene_00_intro'
+      ? `
+## Orientation cover (scene 00)
+This is the path PORTADA — not a content lesson.
+- Large centered title (path name), generous whitespace
+- At most 3–4 short bullets; no dense “operational map”
+- Strong brand primary accents on shapes; clean cover composition
+- Avoid multi-column card grids and long body copy
+`
+      : '';
 
   const prompts = buildPrompt(PROMPT_IDS.SLIDE_CONTENT, {
     title: outline.title,
@@ -664,12 +677,13 @@ async function generateSlideContent(
     canvas_width: canvasWidth,
     canvas_height: canvasHeight,
     teacherContext,
-    brandContext,
+    brandContext: `${brandContext}${introLayoutHint}`,
     languageDirective: languageDirective || '',
     imageElementEnabled,
     generatedImageEnabled,
     generatedVideoEnabled,
     mediaElementEnabled,
+    ...brandColors,
   });
 
   if (!prompts) {
@@ -767,11 +781,14 @@ async function generateSlideContent(
   log.debug(`After video reference normalization: ${videoNormalizedElements.length} elements`);
 
   // Process elements, assign unique IDs
-  const processedElements: PPTElement[] = videoNormalizedElements.map((el) => ({
-    ...el,
-    id: `${el.type}_${nanoid(8)}`,
-    rotate: 0,
-  })) as PPTElement[];
+  const processedElements: PPTElement[] = applyBrandColorsToElements(
+    videoNormalizedElements.map((el) => ({
+      ...el,
+      id: `${el.type}_${nanoid(8)}`,
+      rotate: 0,
+    })) as PPTElement[],
+    brandProfile,
+  );
 
   // Process background — prefer brand background when solid white / missing
   let background: SlideBackground | undefined;
@@ -809,6 +826,7 @@ async function generateQuizContent(
   outline: SceneOutline,
   aiCall: AICallFn,
   languageDirective?: string,
+  brandProfile?: BrandProfile | null,
 ): Promise<GeneratedQuizContent | null> {
   const quizConfig = outline.quizConfig || {
     questionCount: 3,
@@ -824,6 +842,7 @@ async function generateQuizContent(
     difficulty: quizConfig.difficulty,
     questionTypes: quizConfig.questionTypes.join(', '),
     languageDirective: languageDirective || '',
+    brandContext: formatBrandProfileForPrompt(brandProfile),
   });
 
   if (!prompts) {
@@ -1524,7 +1543,7 @@ export async function generateSceneActions(
   aiCall: AICallFn,
   options: SceneActionsOptions = {},
 ): Promise<Action[]> {
-  const { ctx, agents, userProfile, languageDirective } = options;
+  const { ctx, agents, userProfile, languageDirective, brandProfile } = options;
   const agentsText = formatAgentsForPrompt(agents);
 
   // Debug: Log content type for interactive scenes
@@ -1548,6 +1567,7 @@ export async function generateSceneActions(
       agents: agentsText,
       userProfile: userProfile || '',
       languageDirective: languageDirective || '',
+      brandContext: formatBrandProfileForPrompt(brandProfile),
     });
 
     if (!prompts) {

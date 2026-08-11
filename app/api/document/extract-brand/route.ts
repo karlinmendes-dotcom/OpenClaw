@@ -21,15 +21,19 @@ export async function POST(req: NextRequest) {
       return apiError('MISSING_REQUIRED_FIELD', 400, 'text is required');
     }
 
+    const force = Boolean(body.force);
+
     const { model, thinkingConfig } = await resolveModelFromRequest(
       req,
       body,
       'scene-outlines-stream',
     );
 
-    const brandProfile = await extractBrandProfileFromCorpus(text, model, thinkingConfig);
+    const brandProfile = await extractBrandProfileFromCorpus(text, model, thinkingConfig, {
+      force,
+    });
 
-    log.info(`brand extract: detected=${Boolean(brandProfile?.detected)}`);
+    log.info(`brand extract: detected=${Boolean(brandProfile?.detected)} force=${force}`);
 
     return apiSuccess({
       brandProfile: brandProfile ?? null,

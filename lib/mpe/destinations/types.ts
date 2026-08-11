@@ -34,4 +34,8 @@ export interface KnowledgeDestination {
   priority?: number;
   /** Existing classroom to open instead of generating a new one */
   classroomId?: string;
+  /** Brand DNA hydrated from LearningPathRecord when generating from catalog */
+  brandProfile?: import('@/lib/types/brand').BrandProfile;
+  /** Authoring corpus text (for brand re-extract / context) */
+  authoringExtractedText?: string;
 }

@@ -159,6 +159,7 @@ export async function POST(req: NextRequest) {
       agents,
       userProfile,
       languageDirective,
+      brandProfile,
     });
 
     log.info(`Generated ${actions.length} actions for: "${outline.title}"`);

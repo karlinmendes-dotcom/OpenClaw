@@ -8,8 +8,11 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { OutlinesEditor } from '@/components/generation/outlines-editor';
+import { BrandDnaPanel } from '@/components/generation/brand-dna-panel';
 import { cn } from '@/lib/utils';
-import { runMpeDesignClient } from './mpe-client';
+import { ensureOrientationIntro } from '@/lib/generation/orientation-intro';
+import type { BrandProfile } from '@/lib/types/brand';
+import { formatBrandProfileForPrompt } from '@/lib/types/brand';
 import { appendOccEvent } from '@/lib/mpe/occ';
 import { AGENT_COLOR_PALETTE } from '@/lib/constants/agent-defaults';
 import { useStageStore } from '@/lib/store/stage';
@@ -31,6 +34,7 @@ import {
   isDemoMode,
 } from '@/lib/config/feature-flags';
 import { FOREGROUND_SCENE_RETRY_OPTIONS } from './foreground-retry';
+import { runMpeDesignClient } from './mpe-client';
 import {
   loadImageMapping,
   loadDocumentBlob,
@@ -124,6 +128,7 @@ function GenerationPreviewContent() {
   const abortControllerRef = useRef<AbortController | null>(null);
   const outlineReviewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const outlineReviewResolveRef = useRef<((outlines: SceneOutline[]) => void) | null>(null);
+  const brandReviewResolveRef = useRef<((profile: BrandProfile | undefined) => void) | null>(null);
   // Sticky flag: true once the user signals review intent (either by clicking the
   // streaming card mid-stream, or by restoring a session that was already in review).
   // Combined with `reviewOutlineEnabled` to decide whether the post-stream timer fires.
@@ -144,6 +149,9 @@ function GenerationPreviewContent() {
   );
   const [showAgentReveal, setShowAgentReveal] = useState(false);
   const [isConfirmingOutlines, setIsConfirmingOutlines] = useState(false);
+  const [brandDraft, setBrandDraft] = useState<BrandProfile | null>(null);
+  const [isBrandExtracting, setIsBrandExtracting] = useState(false);
+  const [isBrandSaving, setIsBrandSaving] = useState(false);
   const [generatedAgents, setGeneratedAgents] = useState<
     Array<{
       id: string;
@@ -163,6 +171,39 @@ function GenerationPreviewContent() {
   const activeSteps = getActiveSteps(session);
   const isOutlineReady = session?.previewPhase === 'outline-ready';
   const isReviewingOutlines = session?.previewPhase === 'review';
+  const isReviewingBrand = session?.previewPhase === 'brand-review';
+
+  const waitForBrandReviewChoice = (
+    initial: BrandProfile,
+    signal: AbortSignal,
+  ): Promise<BrandProfile | undefined> =>
+    new Promise((resolve, reject) => {
+      if (signal.aborted) {
+        reject(new DOMException('Aborted', 'AbortError'));
+        return;
+      }
+      setBrandDraft(initial);
+      brandReviewResolveRef.current = resolve;
+      const onAbort = () => {
+        brandReviewResolveRef.current = null;
+        reject(new DOMException('Aborted', 'AbortError'));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+
+  const persistBrandToPath = async (pathId: string | undefined, profile: BrandProfile | undefined) => {
+    if (!pathId) return;
+    try {
+      await fetch('/api/admin/paths', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: pathId, brandProfile: profile ?? null }),
+        credentials: 'same-origin',
+      });
+    } catch {
+      // Non-fatal — generation continues with session brand only
+    }
+  };
 
   const sceneGenerationErrorMessage = (failure: SceneGenerationFailure): string => {
     if (
@@ -317,6 +358,13 @@ function GenerationPreviewContent() {
       };
       persistSession(resumed);
       void startGeneration(resumed);
+      return;
+    }
+    // Refresh during Brand DNA review — re-park the wait promise.
+    if (phase === 'brand-review' && session.brandProfile?.detected) {
+      hasStartedRef.current = true;
+      setBrandDraft(session.brandProfile);
+      void startGeneration();
       return;
     }
     const shouldAutoStart =
@@ -645,6 +693,34 @@ function GenerationPreviewContent() {
         imageMapping = currentSession.imageMapping;
       }
 
+      // ── Brand DNA review (before outlines / MPE) ──
+      if (
+        !currentSession.brandReviewConfirmed &&
+        currentSession.brandProfile?.detected
+      ) {
+        const brandSession: GenerationSessionState = {
+          ...currentSession,
+          previewPhase: 'brand-review',
+        };
+        persistSession(brandSession);
+        currentSession = brandSession;
+        const reviewed = await waitForBrandReviewChoice(
+          currentSession.brandProfile!,
+          signal,
+        );
+        currentSession = {
+          ...currentSession,
+          brandProfile: reviewed,
+          brandReviewConfirmed: true,
+          previewPhase: 'preparing',
+        };
+        persistSession(currentSession);
+        await persistBrandToPath(
+          currentSession.pathId || currentSession.requirements.destinationId,
+          reviewed,
+        );
+      }
+
       // Create stage client-side
       const stageId = nanoid(10);
       const stage: Stage = {
@@ -695,7 +771,9 @@ function GenerationPreviewContent() {
           headers: getApiHeaders(),
           signal,
           skipHitlOrg: true,
-          bodyExtras: withThinkingConfig({}) as Record<string, unknown>,
+          bodyExtras: withThinkingConfig({
+            brandBrief: formatBrandProfileForPrompt(currentSession.brandProfile) || undefined,
+          }) as Record<string, unknown>,
         });
 
         // Evidence / org HITL verification is skipped during path creation.
@@ -721,7 +799,9 @@ function GenerationPreviewContent() {
             skipHitlOrg: true,
             profile: mpeResult.profile || currentSession.mpeProfile,
             research: mpeResult.research,
-            bodyExtras: withThinkingConfig({}) as Record<string, unknown>,
+            bodyExtras: withThinkingConfig({
+              brandBrief: formatBrandProfileForPrompt(currentSession.brandProfile) || undefined,
+            }) as Record<string, unknown>,
           });
         }
 
@@ -1334,6 +1414,7 @@ function GenerationPreviewContent() {
           agents,
           userProfile,
           languageDirective,
+          brandProfile: currentSession.brandProfile,
         }),
       );
 
@@ -1435,6 +1516,73 @@ function GenerationPreviewContent() {
     }, OUTLINE_REVIEW_AUTO_CONTINUE_MS);
   };
 
+  const handleBrandConfirm = async (profile: BrandProfile) => {
+    setIsBrandSaving(true);
+    try {
+      const resolve = brandReviewResolveRef.current;
+      brandReviewResolveRef.current = null;
+      if (session) {
+        persistSession({
+          ...session,
+          brandProfile: profile,
+          brandReviewConfirmed: true,
+          previewPhase: 'preparing',
+        });
+      }
+      resolve?.(profile);
+    } finally {
+      setIsBrandSaving(false);
+    }
+  };
+
+  const handleBrandSkip = () => {
+    const resolve = brandReviewResolveRef.current;
+    brandReviewResolveRef.current = null;
+    if (session) {
+      persistSession({
+        ...session,
+        brandProfile: undefined,
+        brandReviewConfirmed: true,
+        previewPhase: 'preparing',
+      });
+    }
+    resolve?.(undefined);
+  };
+
+  const handleBrandReExtract = async () => {
+    if (!session?.pdfText && !(session?.documentSources?.length)) return;
+    setIsBrandExtracting(true);
+    try {
+      const text =
+        session.pdfText ||
+        session.documentSources?.map((s) => s.name).join('\n') ||
+        '';
+      const brandRes = await fetch('/api/document/extract-brand', {
+        method: 'POST',
+        headers: getApiHeaders(),
+        body: JSON.stringify(
+          withThinkingConfig({
+            text,
+            force: true,
+          }),
+        ),
+      });
+      if (brandRes.ok) {
+        const brandJson = await brandRes.json();
+        if (brandJson?.brandProfile) {
+          setBrandDraft(brandJson.brandProfile);
+          persistSession({
+            ...session,
+            brandProfile: brandJson.brandProfile,
+            previewPhase: 'brand-review',
+          });
+        }
+      }
+    } finally {
+      setIsBrandExtracting(false);
+    }
+  };
+
   const handleOutlinesChange = (outlines: SceneOutline[]) => {
     if (!session) return;
     // Streaming SSE owns `streamingOutlines` while it's running; ignore editor
@@ -1449,8 +1597,19 @@ function GenerationPreviewContent() {
   };
 
   const handleConfirmOutlines = () => {
-    const finalOutlines = session?.sceneOutlines ?? streamingOutlines;
-    if (!finalOutlines || finalOutlines.length === 0) return;
+    const rawOutlines = session?.sceneOutlines ?? streamingOutlines;
+    if (!rawOutlines || rawOutlines.length === 0) return;
+    const finalOutlines = ensureOrientationIntro(rawOutlines, {
+      title:
+        session?.courseTitle ||
+        session?.mpeEca?.title ||
+        session?.requirements?.requirement?.slice(0, 80) ||
+        'Ruta de aprendizaje',
+      operationalProblem:
+        session?.mpeEca?.operationalProblem || session?.requirements?.requirement?.slice(0, 240),
+      comprehensionCriteria: session?.mpeEca?.comprehensionCriteria,
+      applicationCriteria: session?.mpeEca?.applicationCriteria,
+    });
     setIsConfirmingOutlines(true);
     clearOutlineReviewTimer();
     outlineReviewIntentRef.current = false;
@@ -1513,6 +1672,36 @@ function GenerationPreviewContent() {
       ? activeSteps[Math.min(currentStepIndex, activeSteps.length - 1)]
       : ALL_STEPS[0];
   const activeStepText = getGenerationStepText(activeStep, session);
+
+  if (isReviewingBrand && (brandDraft || session.brandProfile)) {
+    const profile = brandDraft || session.brandProfile!;
+    return (
+      <div className="min-h-[100dvh] w-full bg-background flex flex-col items-center p-4 relative overflow-hidden">
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="absolute top-4 left-4 z-20"
+        >
+          <Button variant="ghost" size="sm" onClick={goBackToHome} disabled={isBrandSaving}>
+            <ArrowLeft className="size-4 mr-2" />
+            {t('generation.backToHome')}
+          </Button>
+        </motion.div>
+
+        <div className="z-10 w-full max-w-3xl pt-16 pb-8">
+          <BrandDnaPanel
+            value={profile}
+            onChange={setBrandDraft}
+            onConfirm={(next) => void handleBrandConfirm(next)}
+            onSkip={handleBrandSkip}
+            onReExtract={() => void handleBrandReExtract()}
+            isExtracting={isBrandExtracting}
+            isSaving={isBrandSaving}
+          />
+        </div>
+      </div>
+    );
+  }
 
   if (isReviewingOutlines) {
     const outlineStepIndex = Math.max(

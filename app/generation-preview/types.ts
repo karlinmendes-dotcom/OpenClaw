@@ -21,7 +21,13 @@ export interface GenerationSessionState {
   imageMapping?: ImageMapping;
   sceneOutlines?: SceneOutline[] | null;
   currentStep: 'generating' | 'complete';
-  previewPhase?: 'preparing' | 'outline-ready' | 'review' | 'generating-content' | 'hitl-org';
+  previewPhase?:
+    | 'preparing'
+    | 'brand-review'
+    | 'outline-ready'
+    | 'review'
+    | 'generating-content'
+    | 'hitl-org';
   // PDF deferred parsing fields
   pdfStorageKey?: string;
   pdfFileName?: string;
@@ -44,6 +50,10 @@ export interface GenerationSessionState {
   taskEngineMode?: boolean;
   /** Brand manual extracted from uploaded docs (colors, fonts, tone). */
   brandProfile?: BrandProfile;
+  /** User confirmed or skipped Brand DNA review for this session. */
+  brandReviewConfirmed?: boolean;
+  /** Learning path id when generating from catalog / Admin destination. */
+  pathId?: string;
   // Cerebro MPE design artifacts
   mpeProfile?: MpeProfileResult;
   mpeResearch?: MpeResearchResult;

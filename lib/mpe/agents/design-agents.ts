@@ -439,6 +439,7 @@ export async function runDesignerAgent(
     profile: MpeProfileResult;
     research: MpeResearchResult;
     conceptCore: MpeConceptCore;
+    brandBrief?: string;
   },
   model: LanguageModel,
   thinkingConfig?: ThinkingConfig | null,
@@ -448,6 +449,7 @@ export async function runDesignerAgent(
     PROMPT_IDS.MPE_DESIGNER,
     {
       requirement: input.requirement,
+      brandBrief: input.brandBrief?.trim() || '(no brand constraints)',
       profileJson: JSON.stringify(input.profile, null, 2),
       conceptJson: JSON.stringify(input.conceptCore, null, 2),
       evidenceJson: JSON.stringify(input.research.evidence, null, 2),

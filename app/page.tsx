@@ -214,6 +214,8 @@ function HomePage() {
     requirement?: string;
     mpeMode?: boolean;
     destinationId?: string | null;
+    brandProfile?: import('@/lib/types/brand').BrandProfile | null;
+    pathId?: string;
   }) => {
     // No model/provider guard here: generation is gated by `canGenerate`
     // (requires a usable provider), and under the #580 invariant a usable
@@ -323,6 +325,12 @@ function HomePage() {
         pdfProviderConfig,
         sceneOutlines: null,
         currentStep: 'generating' as const,
+        ...(overrides?.brandProfile?.detected
+          ? { brandProfile: overrides.brandProfile }
+          : {}),
+        ...(overrides?.pathId || destinationId
+          ? { pathId: overrides?.pathId || destinationId }
+          : {}),
       };
       sessionStorage.setItem('generationSession', JSON.stringify(sessionState));
 
@@ -346,6 +354,8 @@ function HomePage() {
       requirement: destination.requirementPrompt,
       mpeMode: true,
       destinationId: destination.id,
+      pathId: destination.id,
+      brandProfile: destination.brandProfile ?? null,
     });
   };
 

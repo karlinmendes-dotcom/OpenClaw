@@ -22,6 +22,10 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import type { SceneType, SlideContent, InteractiveContent } from '@/lib/types/stage';
 import { PENDING_SCENE_ID } from '@/lib/store/stage';
 import { getDemoLockedOutlines, isDemoMode } from '@/lib/config/feature-flags';
+import {
+  isOrientationIntroOutline,
+  sceneDisplayIndex,
+} from '@/lib/generation/orientation-intro';
 
 interface SceneSidebarProps {
   readonly collapsed: boolean;
@@ -61,6 +65,10 @@ export function SceneSidebar({
         new Set(scenes.map((s) => s.order)),
       ).filter((o) => !generatingOutlines.some((g) => g.id === o.id))
     : [];
+
+  const leadingIsIntro =
+    (outlines[0] && isOrientationIntroOutline(outlines[0])) ||
+    scenes[0]?.outlineId === 'scene_00_intro';
 
   const [retryingOutlineId, setRetryingOutlineId] = useState<string | null>(null);
 
@@ -190,13 +198,16 @@ export function SceneSidebar({
                   <div className="flex items-center gap-2 max-w-full">
                     <span
                       className={cn(
-                        'text-[10px] font-black w-4 h-4 rounded-full flex items-center justify-center shrink-0',
+                        'text-[9px] font-black min-w-4 h-4 px-0.5 rounded-full flex items-center justify-center shrink-0',
                         isActive
                           ? 'bg-primary text-primary-foreground shadow-sm shadow-primary/30'
                           : 'bg-muted text-muted-foreground',
                       )}
                     >
-                      {index + 1}
+                      {sceneDisplayIndex(scene, index, {
+                        outlines,
+                        leadingIsIntro,
+                      })}
                     </span>
                     <span
                       data-testid="scene-title"

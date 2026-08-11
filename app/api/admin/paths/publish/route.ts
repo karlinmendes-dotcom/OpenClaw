@@ -136,6 +136,7 @@ export async function POST(request: NextRequest) {
         existing?.authoringContext,
       authoringFilePaths: existing?.authoringFilePaths,
       authoringExtractedText: existing?.authoringExtractedText,
+      brandProfile: existing?.brandProfile,
     });
 
     return apiSuccess(

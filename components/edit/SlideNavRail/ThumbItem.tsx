@@ -21,6 +21,7 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 interface ThumbItemProps {
   readonly scene: Scene;
   readonly index: number;
+  readonly displayIndex: string;
   readonly active: boolean;
   readonly canDelete: boolean;
   readonly onActivate: () => void;
@@ -31,6 +32,7 @@ interface ThumbItemProps {
 function ThumbItemComponent({
   scene,
   index,
+  displayIndex,
   active,
   canDelete,
   onActivate,
@@ -143,13 +145,13 @@ function ThumbItemComponent({
           <div className="flex min-w-0 items-center gap-2">
             <span
               className={cn(
-                'flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-black leading-none tabular-nums',
+                'flex h-4 min-w-4 px-0.5 shrink-0 items-center justify-center rounded-full text-[9px] font-black leading-none tabular-nums',
                 active
                   ? 'bg-primary text-primary-foreground shadow-sm shadow-primary/30'
                   : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-700 dark:text-zinc-400',
               )}
             >
-              {index + 1}
+              {displayIndex}
             </span>
             {renaming ? (
               <input
@@ -192,7 +194,7 @@ function ThumbItemComponent({
                 )}
                 title={scene.title}
               >
-                {scene.title || `${t('edit.sceneType.' + scene.type)} ${index + 1}`}
+                {scene.title || `${t('edit.sceneType.' + scene.type)} ${displayIndex}`}
               </span>
             )}
           </div>

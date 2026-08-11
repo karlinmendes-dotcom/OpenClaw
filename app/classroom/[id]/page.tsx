@@ -159,6 +159,7 @@ export default function ClassroomDetailPage() {
           agents: params.agents,
           userProfile: params.userProfile,
           languageDirective: params.languageDirective || stage.languageDirective,
+          brandProfile: params.brandProfile,
         });
       });
     } else if (outlines.length > 0 && stage) {

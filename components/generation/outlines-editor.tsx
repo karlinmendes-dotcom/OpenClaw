@@ -30,6 +30,10 @@ import type { SceneOutline } from '@/lib/types/generation';
 import type { WidgetType } from '@/lib/types/widgets';
 import { changeOutlineType } from '@/lib/generation/outline-type';
 import { countBlockingOutlines, validateOutline } from '@/lib/edit/content-validation';
+import {
+  isOrientationIntroOutline,
+  sceneDisplayIndex,
+} from '@/lib/generation/orientation-intro';
 
 type SceneType = SceneOutline['type'];
 
@@ -183,28 +187,34 @@ export function OutlinesEditor({
 
   const removeOutline = (index: number) => {
     if (editingDisabled) return;
+    if (isOrientationIntroOutline(outlines[index])) return;
     onChange(normalizeOrder(outlines.filter((_, i) => i !== index)));
   };
 
   const insertOutlineAt = (atIndex: number) => {
     if (editingDisabled) return;
+    // Keep orientation cover at index 0 — never insert before it.
+    const leadingIsIntro = isOrientationIntroOutline(outlines[0]);
+    const safeIndex = leadingIsIntro && atIndex === 0 ? 1 : atIndex;
     const newOutline: SceneOutline = {
       id: nanoid(8),
       type: 'slide',
       title: '',
       description: '',
       keyPoints: [],
-      order: atIndex + 1,
+      order: safeIndex + 1,
     };
     const next = [...outlines];
-    next.splice(atIndex, 0, newOutline);
+    next.splice(safeIndex, 0, newOutline);
     onChange(normalizeOrder(next));
   };
 
   const moveOutline = (index: number, direction: 'up' | 'down') => {
     if (editingDisabled) return;
+    if (isOrientationIntroOutline(outlines[index])) return;
     const targetIndex = direction === 'up' ? index - 1 : index + 1;
     if (targetIndex < 0 || targetIndex >= outlines.length) return;
+    if (isOrientationIntroOutline(outlines[targetIndex])) return;
     const next = [...outlines];
     [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
     onChange(normalizeOrder(next));
@@ -213,6 +223,8 @@ export function OutlinesEditor({
   const reorderOutline = (fromIndex: number, toIndex: number) => {
     if (editingDisabled) return;
     if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return;
+    if (isOrientationIntroOutline(outlines[fromIndex])) return;
+    if (toIndex === 0 && isOrientationIntroOutline(outlines[0])) return;
     const next = [...outlines];
     const [item] = next.splice(fromIndex, 1);
     next.splice(toIndex, 0, item);
@@ -293,7 +305,7 @@ export function OutlinesEditor({
           <EmptyState isStreaming={isStreaming} disabled={editingDisabled} onAdd={addOutline} />
         ) : (
           <ol className="flex flex-col py-1">
-            {!isStreaming && (
+            {!isStreaming && !isOrientationIntroOutline(outlines[0]) && (
               <InsertDivider
                 onClick={() => insertOutlineAt(0)}
                 disabled={editingDisabled}
@@ -304,21 +316,28 @@ export function OutlinesEditor({
               {outlines.map((outline, index) => {
                 const isLast = outline.id === lastOutlineId;
                 const isStreamingTip = isStreaming && isLast;
+                const isIntro = isOrientationIntroOutline(outline);
+                const leadingIsIntro = isOrientationIntroOutline(outlines[0]);
 
                 return (
                   <Fragment key={outline.id}>
                     <SceneRow
                       index={index}
+                      displayIndex={sceneDisplayIndex(outline, index, {
+                        outlines,
+                        leadingIsIntro,
+                      })}
                       outline={outline}
                       onUpdate={(updates) => updateOutline(index, updates)}
                       onReplace={(next) => replaceOutline(index, next)}
                       onRemove={() => removeOutline(index)}
                       onMoveUp={() => moveOutline(index, 'up')}
                       onMoveDown={() => moveOutline(index, 'down')}
-                      canMoveUp={index > 0}
-                      canMoveDown={index < outlines.length - 1}
+                      canMoveUp={index > 0 && !isIntro}
+                      canMoveDown={index < outlines.length - 1 && !isIntro}
                       sceneTypeLabel={sceneTypeLabel}
                       disabled={editingDisabled}
+                      lockRemove={isIntro}
                       isStreamingTip={isStreamingTip}
                       isDragging={draggingId === outline.id}
                       isDragTarget={dragOverId === outline.id && draggingId !== outline.id}
@@ -432,6 +451,7 @@ export function OutlinesEditor({
 
 interface SceneRowProps {
   index: number;
+  displayIndex: string;
   outline: SceneOutline;
   onUpdate: (updates: Partial<SceneOutline>) => void;
   onReplace: (outline: SceneOutline) => void;
@@ -442,6 +462,7 @@ interface SceneRowProps {
   canMoveDown: boolean;
   sceneTypeLabel: (type: SceneType) => string;
   disabled: boolean;
+  lockRemove?: boolean;
   isStreamingTip: boolean;
   isDragging: boolean;
   isDragTarget: boolean;
@@ -453,6 +474,7 @@ interface SceneRowProps {
 
 function SceneRow({
   index,
+  displayIndex,
   outline,
   onUpdate,
   onReplace,
@@ -463,6 +485,7 @@ function SceneRow({
   canMoveDown,
   sceneTypeLabel,
   disabled,
+  lockRemove,
   isStreamingTip,
   isDragging,
   isDragTarget,
@@ -582,7 +605,7 @@ function SceneRow({
               'group-hover/scene:bg-muted',
             )}
           >
-            {index + 1}
+            {displayIndex}
             {isStreamingTip && (
               <motion.span
                 aria-hidden
@@ -643,7 +666,7 @@ function SceneRow({
                   connected={!disabled && outline.type !== 'slide'}
                 />
               </div>
-              {!disabled && <DeleteSceneButton onConfirm={onRemove} />}
+              {!disabled && !lockRemove && <DeleteSceneButton onConfirm={onRemove} />}
             </div>
           </div>
 

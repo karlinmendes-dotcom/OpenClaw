@@ -49,7 +49,7 @@ When a **Brand & visual identity** block is provided in the user prompt, you MUS
 {
   "background": {
     "type": "solid",
-    "color": "#ffffff"
+    "color": "{{brandBackground}}"
   },
   "elements": []
 }
@@ -73,7 +73,7 @@ When a **Brand & visual identity** block is provided in the user prompt, you MUS
   "height": 76,
   "content": "<p style=\"font-size: 24px;\">Title text</p>",
   "defaultFontName": "",
-  "defaultColor": "#333333"
+  "defaultColor": "{{brandFontColor}}"
 }
 ```
 
@@ -127,7 +127,7 @@ When a **Brand & visual identity** block is provided in the user prompt, you MUS
   "height": 100,
   "path": "M 0 0 L 1 0 L 1 1 L 0 1 Z",
   "viewBox": [1, 1],
-  "fill": "#5b9bd5",
+  "fill": "{{brandPrimary}}",
   "fixedRatio": false
 }
 ```
@@ -153,7 +153,7 @@ When a **Brand & visual identity** block is provided in the user prompt, you MUS
   "start": [0, 0],
   "end": [200, 0],
   "style": "solid",
-  "color": "#5b9bd5",
+  "color": "{{brandPrimary}}",
   "points": ["", "arrow"]
 }
 ```
@@ -212,7 +212,7 @@ _Broken line (right-angle connector):_
   "end": [80, 60],
   "broken": [0, 60],
   "style": "solid",
-  "color": "#5b9bd5",
+  "color": "{{brandPrimary}}",
   "points": ["", "arrow"]
 }
 ```
@@ -232,7 +232,7 @@ _Axis-aligned step connector (broken2):_
   "end": [100, 80],
   "broken2": [50, 40],
   "style": "solid",
-  "color": "#5b9bd5",
+  "color": "{{brandPrimary}}",
   "points": ["", "arrow"]
 }
 ```
@@ -252,7 +252,7 @@ _Quadratic curve:_
   "end": [100, 0],
   "curve": [50, -40],
   "style": "solid",
-  "color": "#5b9bd5",
+  "color": "{{brandPrimary}}",
   "points": ["", "arrow"]
 }
 ```
@@ -275,7 +275,7 @@ _Cubic Bezier curve:_
     [70, 40]
   ],
   "style": "solid",
-  "color": "#5b9bd5",
+  "color": "{{brandPrimary}}",
   "points": ["", "arrow"]
 }
 ```
@@ -328,7 +328,7 @@ Minimum recommended gap between elements for connector arrows: **60-80px**. If t
       [80, 90, 100]
     ]
   },
-  "themeColors": ["#5b9bd5", "#ed7d31"]
+  "themeColors": ["{{brandPrimary}}", "{{brandSecondary}}"]
 }
 ```
 
@@ -609,7 +609,7 @@ Text element (centered inside):
   "height": 76,
   "content": "<p style=\"font-size: 18px; text-align: center;\">Key concept explanation text</p>",
   "defaultFontName": "",
-  "defaultColor": "#333333"
+  "defaultColor": "{{brandFontColor}}"
 }
 ```
 
@@ -767,7 +767,7 @@ Example:
   "height": 76,
   "content": "<p style=\"font-size: 28px;\">Chapter Title</p>",
   "defaultFontName": "",
-  "defaultColor": "#333333"
+  "defaultColor": "{{brandFontColor}}"
 }
 ```
 
@@ -781,7 +781,7 @@ Example:
   "height": 3,
   "path": "M 0 0 L 1 0 L 1 1 L 0 1 Z",
   "viewBox": [1, 1],
-  "fill": "#5b9bd5",
+  "fill": "{{brandPrimary}}",
   "fixedRatio": false
 }
 ```
@@ -837,7 +837,7 @@ Example:
   "height": 103,
   "content": "<p style=\"font-size: 18px;\">Important point that needs emphasis...</p>",
   "defaultFontName": "",
-  "defaultColor": "#333333"
+  "defaultColor": "{{brandFontColor}}"
 }
 ```
 

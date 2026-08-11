@@ -24,6 +24,7 @@ interface RequestBody {
   userBio?: string;
   pdfContent?: string;
   researchContext?: string;
+  brandBrief?: string;
   /** Resume after org HITL */
   resumeFrom?: 'curator';
   skipHitlOrg?: boolean;
@@ -62,6 +63,7 @@ export async function POST(req: NextRequest) {
             userBio: body.userBio,
             pdfContent: body.pdfContent,
             researchContext: body.researchContext,
+            brandBrief: body.brandBrief,
             languageModel,
             thinkingConfig,
             skipHitlOrg: body.skipHitlOrg,

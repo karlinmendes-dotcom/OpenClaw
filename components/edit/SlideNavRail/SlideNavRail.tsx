@@ -14,6 +14,7 @@ import { createBlankSlideScene, duplicateSlideScene } from '@/lib/edit/slide-def
 import { SCENE_CREATION_ENABLED } from '@/lib/edit/scene-creation-enabled';
 import { CHROME_DURATION_MS, CHROME_EASE, CHROME_EASE_CSS } from '@/lib/edit/transitions';
 import type { Scene } from '@/lib/types/stage';
+import { sceneDisplayIndex } from '@/lib/generation/orientation-intro';
 import { ThumbItem } from './ThumbItem';
 import { InsertionZone } from './InsertionZone';
 
@@ -40,6 +41,7 @@ export function SlideNavRail() {
   const { t } = useI18n();
   const router = useRouter();
   const scenes = useStageStore.use.scenes();
+  const outlines = useStageStore.use.outlines();
   const currentSceneId = useStageStore.use.currentSceneId();
   const setCurrentSceneId = useStageStore.use.setCurrentSceneId();
   const setScenes = useStageStore.use.setScenes();
@@ -418,6 +420,7 @@ export function SlideNavRail() {
         {collapsed ? (
           <CollapsedList
             scenes={scenes}
+            outlines={outlines}
             currentSceneId={currentSceneId}
             onActivate={handleActivate}
           />
@@ -451,8 +454,21 @@ export function SlideNavRail() {
                     <ThumbItem
                       scene={scene}
                       index={index}
+                      displayIndex={sceneDisplayIndex(scene, index, {
+                        outlines,
+                        leadingIsIntro:
+                          outlines[0]?.role === 'intro' ||
+                          outlines[0]?.id === 'scene_00_intro' ||
+                          scenes[0]?.outlineId === 'scene_00_intro',
+                      })}
                       active={scene.id === currentSceneId}
-                      canDelete={scene.type === 'slide' ? canDeleteSlide : canDeleteAny}
+                      canDelete={
+                        scene.outlineId === 'scene_00_intro'
+                          ? false
+                          : scene.type === 'slide'
+                            ? canDeleteSlide
+                            : canDeleteAny
+                      }
                       onActivate={() => handleActivate(scene.id)}
                       onDuplicate={() => handleDuplicate(scene.id)}
                       onDelete={() => handleDelete(scene.id)}
@@ -476,22 +492,28 @@ export function SlideNavRail() {
 
 interface CollapsedListProps {
   readonly scenes: readonly Scene[];
+  readonly outlines: Array<{ id: string; role?: string }>;
   readonly currentSceneId: string | null;
   readonly onActivate: (sceneId: string) => void;
 }
 
-function CollapsedList({ scenes, currentSceneId, onActivate }: CollapsedListProps) {
+function CollapsedList({ scenes, outlines, currentSceneId, onActivate }: CollapsedListProps) {
+  const leadingIsIntro =
+    outlines[0]?.role === 'intro' ||
+    outlines[0]?.id === 'scene_00_intro' ||
+    scenes[0]?.outlineId === 'scene_00_intro';
   return (
     <ol className="m-0 flex flex-col items-stretch gap-0.5 py-2 px-1.5 list-none">
       {scenes.map((scene, index) => {
         const active = scene.id === currentSceneId;
         const isSlide = scene.type === 'slide';
+        const label = sceneDisplayIndex(scene, index, { outlines, leadingIsIntro });
         return (
           <li key={scene.id}>
             <button
               type="button"
               onClick={() => onActivate(scene.id)}
-              title={scene.title || `${index + 1}`}
+              title={scene.title || label}
               data-active={active}
               data-scene-type={scene.type}
               className={cn(
@@ -503,7 +525,7 @@ function CollapsedList({ scenes, currentSceneId, onActivate }: CollapsedListProp
                 !isSlide && !active && 'text-zinc-400/80 dark:text-zinc-500/80',
               )}
             >
-              {String(index + 1).padStart(2, '0')}
+              {label}
             </button>
           </li>
         );
