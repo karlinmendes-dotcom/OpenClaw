@@ -46,6 +46,7 @@ export async function POST(req: NextRequest) {
       agents,
       languageDirective,
       requirements,
+      brandProfile,
     } = body as {
       outline: SceneOutline;
       allOutlines: SceneOutline[];
@@ -60,6 +61,7 @@ export async function POST(req: NextRequest) {
       agents?: AgentInfo[];
       languageDirective?: string;
       requirements?: UserRequirements;
+      brandProfile?: import('@/lib/types/brand').BrandProfile | null;
     };
 
     // Validate required fields
@@ -185,6 +187,7 @@ export async function POST(req: NextRequest) {
       targetLanguage: userLocale || undefined,
       userRequirements: requirements,
       allowProceduralSkill: vocationalActive,
+      brandProfile,
     });
 
     if (!content) {

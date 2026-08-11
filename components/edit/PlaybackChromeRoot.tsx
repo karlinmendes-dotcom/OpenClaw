@@ -863,12 +863,49 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const isTopicActive = playbackView.isTopicActive;
 
     /**
-     * Gated scene switch — if a topic is active, show AlertDialog before switching.
-     * Returns true if the switch was immediate, false if gated (dialog shown).
+     * Restart the current slide from action 0.
+     * Bypasses within-slide seek guards (discussions/widgets) by stop()+start().
      */
+    const handleRestartSlide = useCallback(async () => {
+      const engine = engineRef.current;
+      if (!engine || !currentScene) return;
+
+      // End any live discussion / lecture session before resetting
+      if (isTopicActive) {
+        await chatAreaRef.current?.endActiveSession();
+        doSessionCleanup();
+      }
+      if (lectureSessionIdRef.current) {
+        chatAreaRef.current?.endSession(lectureSessionIdRef.current);
+        lectureSessionIdRef.current = null;
+      }
+
+      clearSceneResumePosition(currentScene.id);
+      lectureActionCounterRef.current = 0;
+      engine.stop();
+      resetSceneState();
+      setPlaybackCompleted(false);
+
+      if (chatAreaRef.current) {
+        const sessionId = await chatAreaRef.current.startLecture(currentScene.id);
+        lectureSessionIdRef.current = sessionId;
+      }
+      engine.start();
+    }, [
+      clearSceneResumePosition,
+      currentScene,
+      doSessionCleanup,
+      isTopicActive,
+      resetSceneState,
+    ]);
+
     const gatedSceneSwitch = useCallback(
       (targetSceneId: string): boolean => {
-        if (targetSceneId === currentSceneId) return false;
+        // Re-selecting the active scene → restart from the beginning
+        if (targetSceneId === currentSceneId) {
+          void handleRestartSlide();
+          return true;
+        }
         if (isTopicActive) {
           setPendingSceneId(targetSceneId);
           return false;
@@ -876,7 +913,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         setCurrentSceneId(targetSceneId);
         return true;
       },
-      [currentSceneId, isTopicActive, setCurrentSceneId],
+      [currentSceneId, handleRestartSlide, isTopicActive, setCurrentSceneId],
     );
 
     /** User confirmed scene switch via AlertDialog */
@@ -1247,6 +1284,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
               onPrevSlide={handlePreviousScene}
               onNextSlide={handleNextScene}
               onPlayPause={handlePlayPause}
+              onRestartSlide={handleRestartSlide}
               onWhiteboardClose={handleWhiteboardToggle}
               isPresenting={isPresenting}
               onTogglePresentation={togglePresentation}
@@ -1395,6 +1433,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                 onToggleChat={() => setChatAreaCollapsed(!chatAreaCollapsed)}
                 onPrevSlide={handlePreviousScene}
                 onNextSlide={handleNextScene}
+                onRestartSlide={handleRestartSlide}
                 onWhiteboardClose={handleWhiteboardToggle}
                 isPresenting={isPresenting}
                 controlsVisible={controlsVisible}

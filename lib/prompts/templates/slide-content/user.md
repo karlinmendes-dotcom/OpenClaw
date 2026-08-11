@@ -9,6 +9,8 @@
 
 {{teacherContext}}
 
+{{brandContext}}
+
 ## Available Resources
 
 {{#if mediaElementEnabled}}

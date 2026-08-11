@@ -8,6 +8,7 @@ import type {
   SessionDocumentSource,
 } from '@/lib/types/generation';
 import type { MpeEca, MpeProfileResult, MpeResearchResult } from '@/lib/mpe/types';
+import type { BrandProfile } from '@/lib/types/brand';
 
 // Session state stored in sessionStorage
 export interface GenerationSessionState {
@@ -41,6 +42,8 @@ export interface GenerationSessionState {
   courseTitle?: string;
   // Server-effective vocational mode from the outline generation done event.
   taskEngineMode?: boolean;
+  /** Brand manual extracted from uploaded docs (colors, fonts, tone). */
+  brandProfile?: BrandProfile;
   // Cerebro MPE design artifacts
   mpeProfile?: MpeProfileResult;
   mpeResearch?: MpeResearchResult;

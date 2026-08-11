@@ -15,6 +15,7 @@ import {
   Repeat,
   Maximize2,
   Minimize2,
+  RotateCcw,
   Users,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -35,6 +36,8 @@ export interface CanvasToolbarProps {
   readonly onPrevSlide: () => void;
   readonly onNextSlide: () => void;
   readonly onPlayPause: () => void;
+  /** Restart current scene from action 0 (distinct from auto-play Repeat). */
+  readonly onRestartSlide?: () => void;
   readonly onWhiteboardClose: () => void;
   readonly showStopDiscussion?: boolean;
   readonly onStopDiscussion?: () => void;
@@ -97,6 +100,7 @@ export function CanvasToolbar({
   onPrevSlide,
   onNextSlide,
   onPlayPause,
+  onRestartSlide,
   onWhiteboardClose,
   showStopDiscussion,
   onStopDiscussion,
@@ -349,6 +353,26 @@ export function CanvasToolbar({
             >
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
+          )}
+
+          {/* Restart current slide from beginning */}
+          {onRestartSlide && showPlayPause && (
+            <TooltipProvider delayDuration={0}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    onClick={onRestartSlide}
+                    className={cn(ctrlBtn, 'w-6 h-6 text-gray-500 dark:text-gray-400')}
+                    aria-label="Restart slide"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="top" className="text-xs">
+                  {t('roundtable.restartSlide')}
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
           )}
 
           <CtrlDivider />

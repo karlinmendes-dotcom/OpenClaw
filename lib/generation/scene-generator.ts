@@ -41,7 +41,7 @@ import {
   formatImageDescription,
   formatImagePlaceholder,
 } from './prompt-formatters';
-import type { PPTElement, Slide, SlideBackground, SlideTheme } from '@openmaic/dsl';
+import type { PPTElement, Slide, SlideBackground } from '@openmaic/dsl';
 import { normalizeElement } from '@openmaic/dsl';
 import type { QuizQuestion } from '@/lib/types/stage';
 import type { Action } from '@/lib/types/action';
@@ -53,6 +53,9 @@ import type {
 } from './pipeline-types';
 import type { ThinkingConfig } from '@/lib/types/provider';
 import { createLogger } from '@/lib/logger';
+import { formatBrandProfileForPrompt } from '@/lib/types/brand';
+import type { BrandProfile } from '@/lib/types/brand';
+import { slideThemeFromBrand } from '@/lib/generation/brand-theme';
 const log = createLogger('Generation');
 
 const INTERACTIVE_WIDGET_ACTIONS = [
@@ -90,6 +93,8 @@ export interface SceneContentOptions {
    * Only consumed by the slide branch alongside `editDirective`.
    */
   baselineContent?: GeneratedSlideContent;
+  /** Brand manual tokens for visual identity (colors, fonts, tone). */
+  brandProfile?: import('@/lib/types/brand').BrandProfile | null;
 }
 
 export interface SceneActionsOptions {
@@ -219,6 +224,7 @@ export async function generateSceneContent(
     allowProceduralSkill = false,
     editDirective,
     baselineContent,
+    brandProfile,
   } = options;
 
   // Unified path for interactive scenes (both normal and ultra mode)
@@ -258,6 +264,7 @@ export async function generateSceneContent(
         languageDirective,
         editDirective,
         baselineContent,
+        brandProfile,
       );
     case 'quiz':
       return generateQuizContent(outline, aiCall, languageDirective);
@@ -570,6 +577,7 @@ async function generateSlideContent(
   languageDirective?: string,
   editDirective?: string,
   baselineContent?: GeneratedSlideContent,
+  brandProfile?: import('@/lib/types/brand').BrandProfile | null,
 ): Promise<GeneratedSlideContent | null> {
   // Build assigned images description for the prompt
   let assignedImagesText = '无可用图片，禁止插入任何 image 元素';
@@ -645,6 +653,7 @@ async function generateSlideContent(
   const canvasHeight = 562.5;
 
   const teacherContext = formatTeacherPersonaForPrompt(agents);
+  const brandContext = formatBrandProfileForPrompt(brandProfile);
 
   const prompts = buildPrompt(PROMPT_IDS.SLIDE_CONTENT, {
     title: outline.title,
@@ -655,6 +664,7 @@ async function generateSlideContent(
     canvas_width: canvasWidth,
     canvas_height: canvasHeight,
     teacherContext,
+    brandContext,
     languageDirective: languageDirective || '',
     imageElementEnabled,
     generatedImageEnabled,
@@ -763,7 +773,7 @@ async function generateSlideContent(
     rotate: 0,
   })) as PPTElement[];
 
-  // Process background
+  // Process background — prefer brand background when solid white / missing
   let background: SlideBackground | undefined;
   if (generatedData.background) {
     if (generatedData.background.type === 'solid' && generatedData.background.color) {
@@ -774,6 +784,15 @@ async function generateSlideContent(
         gradient: generatedData.background.gradient,
       };
     }
+  }
+  if (
+    brandProfile?.detected &&
+    brandProfile.backgroundColor &&
+    (!background ||
+      (background.type === 'solid' &&
+        (background.color === '#ffffff' || background.color === '#fff')))
+  ) {
+    background = { type: 'solid', color: brandProfile.backgroundColor };
   }
 
   return {
@@ -1823,17 +1842,11 @@ export function createSceneWithActions(
     | GeneratedPBLContent,
   actions: Action[],
   api: ReturnType<typeof createStageAPI>,
+  brandProfile?: BrandProfile | null,
 ): string | null {
   if (outline.type === 'slide' && 'elements' in content) {
     // Build complete Slide object
-    const defaultTheme: SlideTheme = {
-      backgroundColor: '#ffffff',
-      themeColors: ['#5b9bd5', '#ed7d31', '#a5a5a5', '#ffc000', '#4472c4'],
-      fontColor: '#333333',
-      fontName: 'Microsoft YaHei',
-      outline: { color: '#d14424', width: 2, style: 'solid' },
-      shadow: { h: 0, v: 0, blur: 10, color: '#000000' },
-    };
+    const defaultTheme = slideThemeFromBrand(brandProfile);
 
     const slide: Slide = {
       id: nanoid(),

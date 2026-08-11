@@ -154,6 +154,8 @@ export interface LearningPathRecord {
   authoringFilePaths?: string[];
   /** Extracted text from authoring documents. */
   authoringExtractedText?: string;
+  /** Brand / visual identity extracted from authoring or generation uploads. */
+  brandProfile?: import('@/lib/types/brand').BrandProfile;
   /** When set, opening this path loads an existing classroom instead of generating. */
   classroomId?: string;
   /** Storage path of the pre-generated classroom package, when packaged. */

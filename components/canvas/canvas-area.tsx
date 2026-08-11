@@ -38,6 +38,7 @@ export function CanvasArea({
   onPrevSlide,
   onNextSlide,
   onPlayPause,
+  onRestartSlide,
   onWhiteboardClose,
   isPresenting,
   onTogglePresentation,
@@ -262,6 +263,7 @@ export function CanvasArea({
           onPrevSlide={onPrevSlide}
           onNextSlide={onNextSlide}
           onPlayPause={onPlayPause}
+          onRestartSlide={onRestartSlide}
           onWhiteboardClose={onWhiteboardClose}
           isPresenting={isPresenting}
           onTogglePresentation={onTogglePresentation}

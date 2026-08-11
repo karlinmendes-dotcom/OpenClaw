@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { OutlinesEditor } from '@/components/generation/outlines-editor';
-import { MpeHitlOrgPanel } from '@/components/generation/mpe-hitl-org-panel';
 import { cn } from '@/lib/utils';
 import { runMpeDesignClient } from './mpe-client';
 import { appendOccEvent } from '@/lib/mpe/occ';
@@ -39,7 +38,7 @@ import {
   storeImages,
 } from '@/lib/utils/image-storage';
 import { getCurrentModelConfig } from '@/lib/utils/model-config';
-import { MAX_VISION_IMAGES } from '@/lib/constants/generation';
+import { MAX_PDF_CONTENT_CHARS, MAX_VISION_IMAGES } from '@/lib/constants/generation';
 import {
   MAX_DOCUMENT_BUNDLE_FILES,
   MAX_DOCUMENT_BUNDLE_TOTAL_SIZE_BYTES,
@@ -129,7 +128,6 @@ function GenerationPreviewContent() {
   // streaming card mid-stream, or by restoring a session that was already in review).
   // Combined with `reviewOutlineEnabled` to decide whether the post-stream timer fires.
   const outlineReviewIntentRef = useRef(false);
-  const hitlOrgResolveRef = useRef<(() => void) | null>(null);
   const { profiles: voxcpmProfiles } = useVoxCPMVoiceProfiles();
 
   const [session, setSession] = useState<GenerationSessionState | null>(null);
@@ -165,26 +163,6 @@ function GenerationPreviewContent() {
   const activeSteps = getActiveSteps(session);
   const isOutlineReady = session?.previewPhase === 'outline-ready';
   const isReviewingOutlines = session?.previewPhase === 'review';
-  const isHitlOrg = session?.previewPhase === 'hitl-org';
-
-  const waitForHitlOrg = (signal?: AbortSignal) =>
-    new Promise<void>((resolve, reject) => {
-      hitlOrgResolveRef.current = () => {
-        hitlOrgResolveRef.current = null;
-        resolve();
-      };
-      if (signal) {
-        const onAbort = () => {
-          hitlOrgResolveRef.current = null;
-          reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
-        };
-        if (signal.aborted) {
-          onAbort();
-          return;
-        }
-        signal.addEventListener('abort', onAbort, { once: true });
-      }
-    });
 
   const sceneGenerationErrorMessage = (failure: SceneGenerationFailure): string => {
     if (
@@ -329,6 +307,18 @@ function GenerationPreviewContent() {
     if (!session || hasStartedRef.current) return;
     const needsOutlines = !session.sceneOutlines || session.sceneOutlines.length === 0;
     const phase = session.previewPhase;
+    // Legacy: evidence verification (hitl-org) is no longer shown — resume as preparing.
+    if (phase === 'hitl-org') {
+      hasStartedRef.current = true;
+      const resumed: GenerationSessionState = {
+        ...session,
+        previewPhase: 'preparing',
+        mpeHitlOrgReason: undefined,
+      };
+      persistSession(resumed);
+      void startGeneration(resumed);
+      return;
+    }
     const shouldAutoStart =
       !phase ||
       phase === 'preparing' ||
@@ -481,6 +471,40 @@ function GenerationPreviewContent() {
         const bundle = buildDocumentBundle(parsedParts);
         const imageStorageIds = await storeImages(bundle.images);
 
+        // Prefer the full corpus; when it exceeds the prompt budget, map-reduce
+        // summarize the ENTIRE extract so mid/late-document content is not dropped.
+        let pdfText = bundle.needsSummarization ? bundle.fullText : bundle.text;
+        let documentSummarized = false;
+        if (bundle.needsSummarization) {
+          try {
+            const summarizeRes = await fetch('/api/document/summarize-corpus', {
+              method: 'POST',
+              headers: getApiHeaders(),
+              body: JSON.stringify(
+                withThinkingConfig({
+                  text: bundle.fullText,
+                  maxChars: MAX_PDF_CONTENT_CHARS,
+                }),
+              ),
+            });
+            if (summarizeRes.ok) {
+              const summarizeJson = await summarizeRes.json();
+              const summarizedText =
+                typeof summarizeJson?.text === 'string' ? summarizeJson.text : '';
+              if (summarizedText.trim()) {
+                pdfText = summarizedText;
+                documentSummarized = Boolean(summarizeJson?.summarized ?? true);
+              } else {
+                pdfText = bundle.text;
+              }
+            } else {
+              pdfText = bundle.text;
+            }
+          } catch {
+            pdfText = bundle.text;
+          }
+        }
+
         const pdfImages: PdfImage[] = bundle.images.map((img, i) => ({
           id: img.id,
           src: '',
@@ -496,21 +520,16 @@ function GenerationPreviewContent() {
           storageId: imageStorageIds[i],
         }));
 
-        // Update session with extracted document data
-        const updatedSession = {
-          ...currentSession,
-          documentSources,
-          pdfText: bundle.text,
-          pdfImages,
-          imageStorageIds,
-          pdfStorageKey: undefined, // Clear so we don't re-parse
-        };
-        setSession(updatedSession);
-        sessionStorage.setItem('generationSession', JSON.stringify(updatedSession));
-
-        // Truncation warnings
+        // Truncation / summarization warnings
         const warnings: string[] = [];
-        if (bundle.totalRawTextLength > bundle.textContentBudget) {
+        if (documentSummarized) {
+          warnings.push(
+            t('generation.textSummarized', {
+              original: bundle.totalRawTextLength,
+              n: MAX_PDF_CONTENT_CHARS,
+            }),
+          );
+        } else if (bundle.totalRawTextLength > bundle.textContentBudget) {
           warnings.push(t('generation.textTruncated', { n: bundle.textContentBudget }));
         }
         if (bundle.totalImageCount > MAX_VISION_IMAGES) {
@@ -524,6 +543,41 @@ function GenerationPreviewContent() {
         if (warnings.length > 0) {
           setTruncationWarnings(warnings);
         }
+
+        // Brand manual detection from the same corpus (full text preferred)
+        let brandProfile = currentSession.brandProfile;
+        try {
+          const brandRes = await fetch('/api/document/extract-brand', {
+            method: 'POST',
+            headers: getApiHeaders(),
+            body: JSON.stringify(
+              withThinkingConfig({
+                text: bundle.fullText || pdfText,
+              }),
+            ),
+          });
+          if (brandRes.ok) {
+            const brandJson = await brandRes.json();
+            if (brandJson?.brandProfile?.detected) {
+              brandProfile = brandJson.brandProfile;
+            }
+          }
+        } catch {
+          // Non-fatal — generation continues without brand tokens
+        }
+
+        // Update session with extracted document data
+        const updatedSession = {
+          ...currentSession,
+          documentSources,
+          pdfText,
+          pdfImages,
+          imageStorageIds,
+          brandProfile,
+          pdfStorageKey: undefined, // Clear so we don't re-parse
+        };
+        setSession(updatedSession);
+        sessionStorage.setItem('generationSession', JSON.stringify(updatedSession));
 
         // Reassign local reference for subsequent steps
         currentSession = updatedSession;
@@ -640,32 +694,18 @@ function GenerationPreviewContent() {
           researchContext: currentSession.researchContext,
           headers: getApiHeaders(),
           signal,
+          skipHitlOrg: true,
           bodyExtras: withThinkingConfig({}) as Record<string, unknown>,
         });
 
+        // Evidence / org HITL verification is skipped during path creation.
+        // If an older session still returns hitl_org, auto-resume without UI.
         if (mpeResult.status === 'hitl_org') {
-          await appendOccEvent({
-            sessionId: currentSession.sessionId,
-            type: 'hitl_pause',
-            phase: 'hitl_org',
-            payload: { reason: mpeResult.reason },
-          });
-          const hitlSession: GenerationSessionState = {
-            ...currentSession,
-            previewPhase: 'hitl-org',
-            mpeProfile: mpeResult.profile,
-            mpeResearch: mpeResult.research,
-            mpeHitlOrgReason: mpeResult.reason,
-          };
-          persistSession(hitlSession);
-          currentSession = hitlSession;
-          setIsOutlineStreaming(false);
-          await waitForHitlOrg(signal);
           await appendOccEvent({
             sessionId: currentSession.sessionId,
             type: 'hitl_resolved',
             phase: 'hitl_org',
-            payload: { resolved: true },
+            payload: { resolved: true, autoSkipped: true },
           });
 
           mpeResult = await runMpeDesignClient({
@@ -1178,6 +1218,7 @@ function GenerationPreviewContent() {
             agents,
             languageDirective,
             requirements: currentSession.requirements,
+            brandProfile: currentSession.brandProfile,
           },
           signal,
           FOREGROUND_SCENE_RETRY_OPTIONS,
@@ -1201,6 +1242,7 @@ function GenerationPreviewContent() {
             previousSpeeches,
             userProfile,
             languageDirective,
+            brandProfile: currentSession.brandProfile,
           },
           signal,
           FOREGROUND_SCENE_RETRY_OPTIONS,
@@ -1471,37 +1513,6 @@ function GenerationPreviewContent() {
       ? activeSteps[Math.min(currentStepIndex, activeSteps.length - 1)]
       : ALL_STEPS[0];
   const activeStepText = getGenerationStepText(activeStep, session);
-
-  if (isHitlOrg) {
-    return (
-      <div className="min-h-[100dvh] w-full bg-background flex flex-col items-center p-4 relative overflow-hidden">
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="absolute top-4 left-4 z-20"
-        >
-          <Button variant="ghost" size="sm" onClick={goBackToHome}>
-            <ArrowLeft className="size-4 mr-2" />
-            {t('generation.backToHome')}
-          </Button>
-        </motion.div>
-        <div className="z-10 w-full max-w-3xl pt-16 pb-8">
-          <MpeHitlOrgPanel
-            reason={session.mpeHitlOrgReason || ''}
-            research={session.mpeResearch}
-            title={t('generation.mpeHitlOrgTitle')}
-            description={t('generation.mpeHitlOrgDesc')}
-            confirmLabel={t('generation.mpeHitlOrgConfirm')}
-            backLabel={t('generation.backToHome')}
-            onBack={goBackToHome}
-            onConfirm={() => {
-              hitlOrgResolveRef.current?.();
-            }}
-          />
-        </div>
-      </div>
-    );
-  }
 
   if (isReviewingOutlines) {
     const outlineStepIndex = Math.max(

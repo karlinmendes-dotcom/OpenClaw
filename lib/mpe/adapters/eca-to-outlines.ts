@@ -14,6 +14,7 @@
 
 import type { SceneOutline } from '@/lib/types/generation';
 import type { MpeEca, MpeLayer, MpeSceneIntent } from '@/lib/mpe/types';
+import { ensureOrientationIntro } from '@/lib/generation/orientation-intro';
 
 /** Orden canónico de capas MPE al materializar escenas. */
 const LAYER_ORDER: MpeLayer[] = ['panoramica', 'conceptual', 'focal', 'integrativa'];
@@ -109,6 +110,7 @@ export function ecaToSceneOutlines(eca: MpeEca): SceneOutline[] {
       const outline: SceneOutline = {
         id: scene.id || `mpe_${layer.layer}_${order}`,
         type,
+        role: 'content',
         title: scene.title,
         description: scene.description,
         keyPoints: scene.keyPoints?.length ? scene.keyPoints : [layer.purpose],
@@ -141,7 +143,21 @@ export function ecaToSceneOutlines(eca: MpeEca): SceneOutline[] {
     }
   }
 
-  return outlines;
+  const estimatedDurationSeconds = outlines.reduce(
+    (sum, o) => sum + (o.estimatedDuration ?? 0),
+    0,
+  );
+
+  return ensureOrientationIntro(outlines, {
+    title: eca.title,
+    operationalProblem: eca.operationalProblem,
+    comprehensionCriteria: eca.comprehensionCriteria,
+    applicationCriteria: eca.applicationCriteria,
+    layerLabels: LAYER_ORDER.filter((layer) => layers.some((l) => l.layer === layer)).map(
+      (layer) => layer,
+    ),
+    estimatedDurationSeconds,
+  });
 }
 
 /**

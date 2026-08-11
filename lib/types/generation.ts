@@ -135,6 +135,11 @@ export interface SceneOutline {
   teachingObjective?: string;
   estimatedDuration?: number; // seconds
   order: number;
+  /**
+   * Structural role. `intro` = orientation cover (scene 00) with path title /
+   * what the learner will do — not a pedagogical content beat.
+   */
+  role?: 'intro' | 'content';
   languageNote?: string; // LLM-inferred language note for this scene
   // Suggested image IDs (from PDF-extracted images)
   suggestedImageIds?: string[]; // e.g., ["img_1", "img_3"]

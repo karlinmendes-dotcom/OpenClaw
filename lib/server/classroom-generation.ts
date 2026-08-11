@@ -31,6 +31,10 @@ import {
 } from '@/lib/server/classroom-media-generation';
 import { withGenerationRetry } from '@/lib/generation/generation-retry';
 import { buildVideoManifestFromOutlines } from '@/lib/media/video-manifest';
+import { summarizeCorpusIfNeeded } from '@/lib/document/summarize-corpus';
+import { extractBrandProfileFromCorpus } from '@/lib/document/extract-brand';
+import { MAX_PDF_CONTENT_CHARS } from '@/lib/constants/generation';
+import type { BrandProfile } from '@/lib/types/brand';
 import type { UserRequirements } from '@/lib/types/generation';
 import type { Scene, Stage } from '@/lib/types/stage';
 import { AGENT_COLOR_PALETTE, AGENT_DEFAULT_AVATARS } from '@/lib/constants/agent-defaults';
@@ -262,7 +266,39 @@ export async function generateClassroom(
     requirement,
   };
   const vocationalActive = resolveVocationalActive(requirements);
-  const pdfText = pdfContent?.text || undefined;
+  let pdfText = pdfContent?.text || undefined;
+  let brandProfile: BrandProfile | null = null;
+  if (pdfText && pdfText.length > MAX_PDF_CONTENT_CHARS) {
+    try {
+      const summarized = await summarizeCorpusIfNeeded(pdfText, languageModel, {
+        maxChars: MAX_PDF_CONTENT_CHARS,
+        thinkingConfig: classroomThinking,
+      });
+      pdfText = summarized.text;
+      if (summarized.summarized) {
+        log.info(
+          `PDF corpus summarized for classroom gen: ${summarized.originalLength} → ${summarized.text.length} chars (${summarized.chunkCount} chunks)`,
+        );
+      }
+    } catch (err) {
+      log.warn('PDF corpus summarization failed; truncating to budget', err);
+      pdfText = pdfText.slice(0, MAX_PDF_CONTENT_CHARS);
+    }
+  }
+  if (pdfContent?.text) {
+    try {
+      brandProfile = await extractBrandProfileFromCorpus(
+        pdfContent.text,
+        languageModel,
+        classroomThinking,
+      );
+      if (brandProfile?.detected) {
+        log.info('Brand profile detected for classroom generation');
+      }
+    } catch (err) {
+      log.warn('Brand extraction failed; continuing without brand theme', err);
+    }
+  }
 
   await options.onProgress?.({
     step: 'researching',
@@ -449,6 +485,7 @@ export async function generateClassroom(
           agents,
           languageDirective,
           allowProceduralSkill: vocationalActive,
+          brandProfile,
         }),
       {
         label: `scene ${index + 1}/${outlines.length} content`,
@@ -474,7 +511,7 @@ export async function generateClassroom(
     );
     log.info(`Scene "${safeOutline.title}": ${actions.length} actions`);
 
-    const sceneId = createSceneWithActions(safeOutline, content, actions, api);
+    const sceneId = createSceneWithActions(safeOutline, content, actions, api, brandProfile);
     if (!sceneId) {
       log.warn(`Skipping scene "${safeOutline.title}" — scene creation failed`);
       continue;

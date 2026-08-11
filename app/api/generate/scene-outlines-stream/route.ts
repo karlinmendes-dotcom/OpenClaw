@@ -25,6 +25,7 @@ import {
 } from '@/lib/generation/generation-pipeline';
 import type { AgentInfo } from '@/lib/generation/generation-pipeline';
 import { DEFAULT_LANGUAGE_DIRECTIVE } from '@/lib/generation/outline-generator';
+import { ensureOrientationIntro } from '@/lib/generation/orientation-intro';
 import { MAX_PDF_CONTENT_CHARS, MAX_VISION_IMAGES } from '@/lib/constants/generation';
 import { nanoid } from 'nanoid';
 import type {
@@ -624,10 +625,14 @@ export async function POST(req: NextRequest) {
           if (parsedOutlines.length > 0) {
             // Replace sequential gen_img_N/gen_vid_N with globally unique IDs
             const uniquifiedOutlines = uniquifyMediaElementIds(parsedOutlines);
-            // Send done event with all outlines
+            const withIntro = ensureOrientationIntro(uniquifiedOutlines, {
+              title: courseTitle || requirements.requirement.slice(0, 80),
+              operationalProblem: requirements.requirement.slice(0, 240),
+            });
+            // Send done event with all outlines (intro prepended / renumbered)
             const doneEvent = JSON.stringify({
               type: 'done',
-              outlines: uniquifiedOutlines,
+              outlines: withIntro,
               languageDirective: languageDirective || DEFAULT_LANGUAGE_DIRECTIVE,
               courseTitle: courseTitle || undefined,
               taskEngineMode,

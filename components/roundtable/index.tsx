@@ -86,6 +86,7 @@ interface RoundtableProps {
   readonly onToggleChat?: () => void;
   readonly onPrevSlide?: () => void;
   readonly onNextSlide?: () => void;
+  readonly onRestartSlide?: () => void;
   readonly onWhiteboardClose?: () => void;
   readonly isPresenting?: boolean;
   readonly controlsVisible?: boolean;
@@ -175,6 +176,7 @@ export function Roundtable({
   onToggleChat,
   onPrevSlide,
   onNextSlide,
+  onRestartSlide,
   onWhiteboardClose,
   isPresenting,
   controlsVisible,
@@ -663,6 +665,7 @@ export function Roundtable({
       onPrevSlide={onPrevSlide ?? (() => {})}
       onNextSlide={onNextSlide ?? (() => {})}
       onPlayPause={onPlayPause ?? (() => {})}
+      onRestartSlide={onRestartSlide}
       onWhiteboardClose={onWhiteboardClose ?? (() => {})}
       isPresenting={isPresenting}
       onTogglePresentation={onTogglePresentation}

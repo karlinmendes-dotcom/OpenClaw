@@ -53,3 +53,4 @@ Rules:
 - Integrativa must include fluxAmbiguity on at least one scene.
 - Every scene needs transferJustification at the layer level.
 - Do not invent theory-only lectures disconnected from the operational problem.
+- Do NOT include a title/welcome/cover scene — the platform prepends an orientation slide (scene 00) with the ECA title and learning goals. Start panoramica with the operational problem map, not a greeting.

@@ -11,13 +11,17 @@ describe('ecaToSceneOutlines', () => {
     const eca = fallbackEca({ requirement, profile, research, conceptCore: concept });
 
     const outlines = ecaToSceneOutlines(eca);
-    expect(outlines.length).toBeGreaterThanOrEqual(4);
+    expect(outlines.length).toBeGreaterThanOrEqual(5);
+    expect(outlines[0].role).toBe('intro');
+    expect(outlines[0].order).toBe(1);
+    expect(outlines[0].id).toBe('scene_00_intro');
     expect(outlines.every((o) => o.mpeLayer)).toBe(true);
-    expect(outlines.some((o) => o.mpeLayer === 'panoramica')).toBe(true);
+    expect(outlines.some((o) => o.mpeLayer === 'panoramica' && o.role !== 'intro')).toBe(true);
     expect(outlines.some((o) => o.mpeLayer === 'conceptual')).toBe(true);
     expect(outlines.some((o) => o.mpeLayer === 'focal')).toBe(true);
     expect(outlines.some((o) => o.mpeLayer === 'integrativa')).toBe(true);
-    expect(outlines[0].order).toBe(1);
-    expect(outlines.every((o) => o.mpeTransferJustification)).toBe(true);
+    expect(outlines.filter((o) => o.role !== 'intro').every((o) => o.mpeTransferJustification)).toBe(
+      true,
+    );
   });
 });

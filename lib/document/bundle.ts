@@ -22,11 +22,15 @@ export interface ParsedDocumentPart {
 
 export interface DocumentBundleResult {
   text: string;
+  /** Full joined corpus before budget truncation (for summarize-if-needed). */
+  fullText: string;
   images: Array<ParsedDocumentImage & { visionPriority: number }>;
   textContentBudget: number;
   totalRawTextLength: number;
   totalImageCount: number;
   visionImageCount: number;
+  /** True when fullText exceeds the prompt budget and should be summarized. */
+  needsSummarization: boolean;
 }
 
 function escapeRegex(value: string): string {
@@ -222,15 +226,29 @@ export function buildDocumentBundle(
   const finalIdMap = new Map<string, string>();
   flattenedImages.forEach((image, index) => finalIdMap.set(image.id, `img_${index + 1}`));
 
-  const text = stableParts
+  const fullText = stableParts
     .map((part, index) => {
-      const boundedText = replaceImageIds(
-        truncateTextAtBoundary(part.text, textBudgets[index]),
-        finalIdMap,
-      );
-      return `${headers[index]}${boundedText}`;
+      const remapped = replaceImageIds(part.text, finalIdMap);
+      return `${headers[index]}${remapped}`;
     })
     .join(SECTION_SEPARATOR);
+
+  const totalRawTextLength = stableParts.reduce((sum, part) => sum + part.rawTextLength, 0);
+  const needsSummarization = totalRawTextLength > textContentBudget || fullText.length > maxChars;
+
+  // Prefer full corpus when it fits; otherwise keep a truncated fallback for
+  // offline paths, while callers should summarize `fullText` when needed.
+  const text = needsSummarization
+    ? stableParts
+        .map((part, index) => {
+          const boundedText = replaceImageIds(
+            truncateTextAtBoundary(part.text, textBudgets[index]),
+            finalIdMap,
+          );
+          return `${headers[index]}${boundedText}`;
+        })
+        .join(SECTION_SEPARATOR)
+    : fullText;
 
   const images = flattenedImages.map((image) => ({
     ...image,
@@ -244,13 +262,15 @@ export function buildDocumentBundle(
 
   return {
     text,
+    fullText,
     images: images.map((image) => ({
       ...image,
       visionPriority: visionPriority.get(image.id) ?? 0,
     })),
     textContentBudget,
-    totalRawTextLength: stableParts.reduce((sum, part) => sum + part.rawTextLength, 0),
+    totalRawTextLength,
     totalImageCount: images.length,
     visionImageCount: selectedVisionIds.length,
+    needsSummarization,
   };
 }

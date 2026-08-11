@@ -18,6 +18,7 @@ import { formatImageDescription, formatImagePlaceholder } from './prompt-formatt
 import { sortDocumentImagesForVision } from '@/lib/document/bundle';
 import { parseJsonResponse } from './json-repair';
 import { uniquifyMediaElementIds } from './scene-builder';
+import { ensureOrientationIntro } from './orientation-intro';
 import type { AICallFn, GenerationResult } from './pipeline-types';
 import { createLogger } from '@/lib/logger';
 const log = createLogger('Generation');
@@ -232,9 +233,14 @@ export async function generateSceneOutlinesFromRequirements(
     }));
 
     // Replace sequential gen_img_N/gen_vid_N with globally unique IDs
-    const result = uniquifyMediaElementIds(enriched);
+    const withUniqueMedia = uniquifyMediaElementIds(enriched);
 
-    return { success: true, data: { languageDirective, courseTitle, outlines: result } };
+    const withIntro = ensureOrientationIntro(withUniqueMedia, {
+      title: courseTitle || requirements.requirement.slice(0, 80),
+      operationalProblem: requirements.requirement.slice(0, 240),
+    });
+
+    return { success: true, data: { languageDirective, courseTitle, outlines: withIntro } };
   } catch (error) {
     return { success: false, error: String(error) };
   }

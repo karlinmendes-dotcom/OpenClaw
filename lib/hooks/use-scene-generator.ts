@@ -152,6 +152,7 @@ export async function fetchSceneContent(
     agents?: AgentInfo[];
     languageDirective?: string;
     requirements?: UserRequirements;
+    brandProfile?: import('@/lib/types/brand').BrandProfile | null;
   },
   signal?: AbortSignal,
   retryOptions?: ClientRetryOptions<SceneContentResult>,
@@ -201,6 +202,7 @@ export async function fetchSceneActions(
     previousSpeeches?: string[];
     userProfile?: string;
     languageDirective?: string;
+    brandProfile?: import('@/lib/types/brand').BrandProfile | null;
   },
   signal?: AbortSignal,
   retryOptions?: ClientRetryOptions<SceneActionsResult>,
@@ -425,6 +427,7 @@ export interface GenerationParams {
   agents?: AgentInfo[];
   userProfile?: string;
   languageDirective?: string;
+  brandProfile?: import('@/lib/types/brand').BrandProfile | null;
 }
 
 export function useSceneGenerator(options: UseSceneGeneratorOptions = {}) {
@@ -553,6 +556,7 @@ export function useSceneGenerator(options: UseSceneGeneratorOptions = {}) {
               stageInfo: params.stageInfo,
               agents: params.agents,
               languageDirective: params.languageDirective,
+              brandProfile: params.brandProfile,
             },
             signal,
           );
@@ -648,6 +652,7 @@ export function useSceneGenerator(options: UseSceneGeneratorOptions = {}) {
               previousSpeeches,
               userProfile: params.userProfile,
               languageDirective: params.languageDirective,
+              brandProfile: params.brandProfile,
             },
             signal,
           );
@@ -803,6 +808,7 @@ export function useSceneGenerator(options: UseSceneGeneratorOptions = {}) {
             stageInfo: params.stageInfo,
             agents: params.agents,
             languageDirective: params.languageDirective,
+            brandProfile: params.brandProfile,
           },
           signal,
         );
@@ -831,6 +837,7 @@ export function useSceneGenerator(options: UseSceneGeneratorOptions = {}) {
             previousSpeeches,
             userProfile: params.userProfile,
             languageDirective: params.languageDirective,
+            brandProfile: params.brandProfile,
           },
           signal,
         );

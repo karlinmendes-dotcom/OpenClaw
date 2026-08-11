@@ -47,6 +47,7 @@ export async function POST(req: NextRequest) {
       previousSpeeches: incomingPreviousSpeeches,
       userProfile,
       languageDirective,
+      brandProfile,
     } = body as {
       outline: SceneOutline;
       allOutlines: SceneOutline[];
@@ -60,6 +61,7 @@ export async function POST(req: NextRequest) {
       previousSpeeches?: string[];
       userProfile?: string;
       languageDirective?: string;
+      brandProfile?: import('@/lib/types/brand').BrandProfile | null;
     };
 
     // Validate required fields
@@ -162,7 +164,7 @@ export async function POST(req: NextRequest) {
     log.info(`Generated ${actions.length} actions for: "${outline.title}"`);
 
     // ── Build complete scene ──
-    const scene = buildCompleteScene(outline, content, actions, stageId);
+    const scene = buildCompleteScene(outline, content, actions, stageId, brandProfile);
 
     if (!scene) {
       log.error(`Failed to build scene: "${outline.title}"`);

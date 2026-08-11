@@ -25,6 +25,14 @@ export {
   buildDocumentBundle,
   sortDocumentImagesForVision,
 } from './bundle';
+export { summarizeCorpusIfNeeded } from './summarize-corpus';
+export { extractBrandProfileFromCorpus, looksLikeBrandManual } from './extract-brand';
+export type {
+  DocumentBundleResult,
+  ParsedDocumentImage,
+  ParsedDocumentPart,
+} from './bundle';
+export type { SummarizeCorpusResult } from './summarize-corpus';
 export type {
   DocumentArtifact,
   DocumentAsset,
@@ -48,4 +56,3 @@ export type {
   MediaKeyframe,
   MediaTranscriptSegment,
 } from './types';
-export type { DocumentBundleResult, ParsedDocumentImage, ParsedDocumentPart } from './bundle';
