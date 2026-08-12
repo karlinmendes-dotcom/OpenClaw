@@ -160,6 +160,9 @@ export function applyBrandColorsToElements(
   });
 }
 
+/** Image id the LLM uses when a brand logo is listed in assigned resources. */
+export const BRAND_LOGO_IMAGE_ID = 'img_brand_logo';
+
 /** Prepends the brand logo on orientation cover slides when a logo URL is stored. */
 export function ensureBrandLogoOnIntro(
   elements: PPTElement[],
@@ -180,12 +183,27 @@ export function ensureBrandLogoOnIntro(
     rotate: 0,
   } as PPTElement;
 
-  const hasBrandLogo = elements.some(
+  const normalized = elements.map((el) => {
+    if (el.type !== 'image') return el;
+    const src = (el as { src?: string }).src;
+    if (src !== logoUrl && src !== BRAND_LOGO_IMAGE_ID) return el;
+    return {
+      ...el,
+      src: logoUrl,
+      left: 60,
+      top: 36,
+      width: 160,
+      height: 64,
+      rotate: 0,
+    } as PPTElement;
+  });
+
+  const hasBrandLogo = normalized.some(
     (el) => el.type === 'image' && (el as { src?: string }).src === logoUrl,
   );
-  if (hasBrandLogo) return elements;
+  if (hasBrandLogo) return normalized;
 
-  return [logoEl, ...elements];
+  return [logoEl, ...normalized];
 }
 
 export { OFFICE_DEFAULT_THEME };

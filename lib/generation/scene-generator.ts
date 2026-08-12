@@ -54,7 +54,7 @@ import type {
 import type { ThinkingConfig } from '@/lib/types/provider';
 import { createLogger } from '@/lib/logger';
 import { formatBrandProfileForPrompt, brandPromptColorVars } from '@/lib/types/brand';
-import { applyBrandColorsToElements, ensureBrandLogoOnIntro, slideThemeFromBrand } from '@/lib/generation/brand-theme';
+import { applyBrandColorsToElements, BRAND_LOGO_IMAGE_ID, ensureBrandLogoOnIntro, slideThemeFromBrand } from '@/lib/generation/brand-theme';
 import { isBrandProfileConfigured } from '@/lib/types/brand';
 import type { BrandProfile } from '@/lib/types/brand';
 const log = createLogger('Generation');
@@ -300,8 +300,8 @@ function isImageIdReference(value: string): boolean {
   if (value.startsWith('data:')) return false;
   if (value.startsWith('http://') || value.startsWith('https://')) return false;
   if (value.startsWith('/')) return false; // Relative paths
-  // Match image ID format: img_1, img_2, etc.
-  return /^img_\d+$/i.test(value);
+  // Match image ID format: img_1, img_2, img_brand_logo, etc.
+  return /^img_[\w-]+$/i.test(value);
 }
 
 /**
@@ -339,14 +339,16 @@ function resolveImageIds(
         }
         const src = el.src as string;
 
-        // If src is an image ID reference, replace with actual URL
-        if (isImageIdReference(src)) {
-          if (!imageMapping || !imageMapping[src]) {
-            log.warn(`No mapping for image ID: ${src}, removing element`);
-            return null; // Remove invalid image elements
-          }
-          log.debug(`Resolved image ID "${src}" to base64 URL`);
+        // Resolve mapped image refs first (img_1, img_brand_logo, …)
+        if (imageMapping?.[src]) {
+          log.debug(`Resolved image ID "${src}" to URL`);
           return { ...el, src: imageMapping[src] };
+        }
+
+        // Unmapped image ID — drop (invalid placeholder)
+        if (isImageIdReference(src)) {
+          log.warn(`No mapping for image ID: ${src}, removing element`);
+          return null;
         }
 
         // Generated image reference — keep as placeholder for async backfill
@@ -616,7 +618,7 @@ async function generateSlideContent(
   const isIntroSlide = outline.role === 'intro' || outline.id === 'scene_00_intro';
   let effectiveImageMapping = imageMapping;
   if (isBrandProfileConfigured(brandProfile) && brandProfile?.logoUrl?.trim()) {
-    const logoId = 'img_brand_logo';
+    const logoId = BRAND_LOGO_IMAGE_ID;
     effectiveImageMapping = {
       ...(imageMapping ?? {}),
       [logoId]: brandProfile.logoUrl.trim(),
@@ -688,7 +690,7 @@ This is the path PORTADA — not a content lesson.
 - At most 3–4 short bullets; no dense “operational map”
 - Strong brand primary accents on shapes; clean cover composition
 - Avoid multi-column card grids and long body copy
-${brandProfile?.logoUrl ? '- Include the brand logo at the top (img_brand_logo if listed in resources).' : ''}
+${brandProfile?.logoUrl ? `- Include the brand logo at the top (${BRAND_LOGO_IMAGE_ID} if listed in resources).` : ''}
 `
       : '';
 
