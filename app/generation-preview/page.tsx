@@ -592,26 +592,29 @@ function GenerationPreviewContent() {
           setTruncationWarnings(warnings);
         }
 
-        // Brand manual detection from the same corpus (full text preferred)
+        // Brand manual detection from the same corpus (full text preferred).
+        // If the user already confirmed Brand DNA on Home, keep that profile.
         let brandProfile = currentSession.brandProfile;
-        try {
-          const brandRes = await fetch('/api/document/extract-brand', {
-            method: 'POST',
-            headers: getApiHeaders(),
-            body: JSON.stringify(
-              withThinkingConfig({
-                text: bundle.fullText || pdfText,
-              }),
-            ),
-          });
-          if (brandRes.ok) {
-            const brandJson = await brandRes.json();
-            if (brandJson?.brandProfile?.detected) {
-              brandProfile = brandJson.brandProfile;
+        if (!currentSession.brandReviewConfirmed) {
+          try {
+            const brandRes = await fetch('/api/document/extract-brand', {
+              method: 'POST',
+              headers: getApiHeaders(),
+              body: JSON.stringify(
+                withThinkingConfig({
+                  text: bundle.fullText || pdfText,
+                }),
+              ),
+            });
+            if (brandRes.ok) {
+              const brandJson = await brandRes.json();
+              if (brandJson?.brandProfile?.detected) {
+                brandProfile = brandJson.brandProfile;
+              }
             }
+          } catch {
+            // Non-fatal — generation continues without brand tokens
           }
-        } catch {
-          // Non-fatal — generation continues without brand tokens
         }
 
         // Update session with extracted document data

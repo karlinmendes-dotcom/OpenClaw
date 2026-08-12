@@ -27,6 +27,8 @@ import { Textarea as UITextarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { SettingsDialog } from '@/components/settings';
 import { GenerationToolbar } from '@/components/generation/generation-toolbar';
+import { BrandDnaAuthoring } from '@/components/generation/brand-dna-authoring';
+import type { BrandProfile } from '@/lib/types/brand';
 import { useTheme } from '@/lib/hooks/use-theme';
 import { useAuth } from '@/lib/hooks/use-auth';
 import { canAccessAdmin, canConfigureAi, canReadClientDashboards } from '@/lib/firebase/roles';
@@ -96,6 +98,7 @@ function HomePage() {
   const isLearnerView = authEnabled && user?.role === 'learner' && !demoMode;
   const showFreeRequest = demoMode ? Boolean(!authEnabled || user) : !isLearnerView;
   const [form, setForm] = useState<FormState>(initialFormState);
+  const [brandProfile, setBrandProfile] = useState<BrandProfile | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<
     import('@/lib/types/settings').SettingsSection | undefined
@@ -214,7 +217,7 @@ function HomePage() {
     requirement?: string;
     mpeMode?: boolean;
     destinationId?: string | null;
-    brandProfile?: import('@/lib/types/brand').BrandProfile | null;
+    brandProfile?: BrandProfile | null;
     pathId?: string;
   }) => {
     // No model/provider guard here: generation is gated by `canGenerate`
@@ -310,6 +313,9 @@ function HomePage() {
         }
       }
 
+      const effectiveBrand =
+        overrides?.brandProfile !== undefined ? overrides.brandProfile : brandProfile;
+
       const sessionState = {
         sessionId: nanoid(),
         requirements,
@@ -325,8 +331,12 @@ function HomePage() {
         pdfProviderConfig,
         sceneOutlines: null,
         currentStep: 'generating' as const,
-        ...(overrides?.brandProfile?.detected
-          ? { brandProfile: overrides.brandProfile }
+        ...(effectiveBrand?.detected
+          ? {
+              brandProfile: effectiveBrand,
+              // Confirmed in Home authoring — skip full-page brand review in preview.
+              brandReviewConfirmed: true,
+            }
           : {}),
         ...(overrides?.pathId || destinationId
           ? { pathId: overrides?.pathId || destinationId }
@@ -648,6 +658,9 @@ function HomePage() {
                   <p className="text-[10px] text-muted-foreground">
                     Para crear rutas. Tras publicar, también puedes editarlo en Admin → Rutas.
                   </p>
+                </div>
+                <div className="px-3 pt-2">
+                  <BrandDnaAuthoring value={brandProfile} onChange={setBrandProfile} />
                 </div>
                 <textarea
                   ref={textareaRef}

@@ -1071,22 +1071,7 @@ function PathsPanel({
                       }
                     }}
                   />
-                  <Label className="text-[10px] text-muted-foreground">
-                    Texto de autoría / manual de marca (extraído)
-                  </Label>
-                  <textarea
-                    className="w-full min-h-[72px] rounded-md border border-border bg-background px-2 py-1.5 text-xs"
-                    defaultValue={p.authoringExtractedText || ''}
-                    disabled={busy}
-                    placeholder="Pega el texto del manual de marca o SOPs…"
-                    onBlur={(e) => {
-                      const next = e.target.value.trim();
-                      if (next !== (p.authoringExtractedText || '')) {
-                        void onSave({ ...p, authoringExtractedText: next });
-                      }
-                    }}
-                  />
-                  <PathBrandSection path={p} busy={busy} onSave={onSave} />
+                  <PathBrandSummary path={p} busy={busy} onSave={onSave} />
                   <Label className="text-[10px] text-muted-foreground">
                     Referencias de evidencia / SOP (coma-separados)
                   </Label>
@@ -1205,7 +1190,7 @@ function PathsPanel({
   );
 }
 
-function PathBrandSection({
+function PathBrandSummary({
   path,
   busy,
   onSave,
@@ -1214,54 +1199,22 @@ function PathBrandSection({
   busy: boolean;
   onSave: (payload: Partial<LearningPathRecord>) => Promise<void>;
 }) {
-  const [open, setOpen] = useState(Boolean(path.brandProfile?.detected));
+  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<BrandProfile | null>(path.brandProfile ?? null);
-  const [extracting, setExtracting] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setDraft(path.brandProfile ?? null);
-    if (path.brandProfile?.detected) setOpen(true);
+    setOpen(false);
   }, [path.id, path.brandProfile]);
-
-  const extract = async (force: boolean) => {
-    const text = path.authoringExtractedText?.trim() || path.authoringContext?.trim() || '';
-    if (!text) {
-      toast.error('Añade texto de autoría o manual de marca antes de extraer.');
-      return;
-    }
-    setExtracting(true);
-    try {
-      const res = await fetch('/api/document/extract-brand', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, force }),
-        credentials: 'same-origin',
-      });
-      const data = await res.json();
-      if (!res.ok || data.success === false) {
-        throw new Error(data.error || 'Extract failed');
-      }
-      if (data.brandProfile?.detected) {
-        setDraft(data.brandProfile);
-        setOpen(true);
-        toast.success('ADN de marca extraído');
-      } else {
-        toast.message('No se detectó identidad de marca en el texto');
-      }
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Error al extraer marca');
-    } finally {
-      setExtracting(false);
-    }
-  };
 
   const saveBrand = async (profile: BrandProfile | undefined) => {
     setSaving(true);
     try {
       await onSave({ ...path, brandProfile: profile });
       setDraft(profile ?? null);
-      toast.success(profile ? 'ADN de marca guardado en la ruta' : 'ADN de marca omitido');
+      setOpen(false);
+      toast.success(profile ? 'ADN de marca actualizado' : 'ADN de marca eliminado');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se pudo guardar');
     } finally {
@@ -1269,40 +1222,38 @@ function PathBrandSection({
     }
   };
 
+  const primary = path.brandProfile?.primaryColor;
+  const fonts =
+    [path.brandProfile?.fontHeading, path.brandProfile?.fontBody].filter(Boolean).join(' / ') ||
+    null;
+
   return (
-    <div className="space-y-2 rounded-lg border border-border/60 bg-muted/20 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-          ADN de marca
-          {path.brandProfile?.detected ? (
-            <span className="ml-2 rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-700 dark:text-emerald-300">
-              guardado
-            </span>
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/10 px-2.5 py-2">
+        <div className="flex items-center gap-2 min-w-0 text-xs">
+          {primary ? (
+            <span
+              className="size-3.5 shrink-0 rounded-sm border border-border"
+              style={{ backgroundColor: primary }}
+              title={primary}
+            />
           ) : null}
+          <span className="text-muted-foreground truncate">
+            {path.brandProfile?.detected
+              ? `ADN: ${primary || '—'}${fonts ? ` · ${fonts}` : ''}`
+              : 'Sin ADN de marca (se define al crear la ruta en Home)'}
+          </span>
         </div>
-        <div className="flex gap-1">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-7 text-xs"
-            disabled={busy || extracting}
-            onClick={() => void extract(false)}
-          >
-            {extracting ? <Loader2 className="size-3 animate-spin" /> : null}
-            Extraer
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-7 text-xs"
-            disabled={busy || extracting}
-            onClick={() => setOpen((v) => !v)}
-          >
-            {open ? 'Ocultar' : 'Editar'}
-          </Button>
-        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-7 text-xs shrink-0"
+          disabled={busy}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? 'Cerrar' : 'Editar'}
+        </Button>
       </div>
       {open && (
         <BrandDnaPanel
@@ -1317,12 +1268,10 @@ function PathBrandSection({
           onChange={setDraft}
           onConfirm={(next) => void saveBrand(next)}
           onSkip={() => void saveBrand(undefined)}
-          onReExtract={() => void extract(true)}
-          isExtracting={extracting}
           isSaving={saving || busy}
-          className="max-w-none border-0 bg-transparent p-0 shadow-none"
-          title="Identidad visual de la ruta"
-          description="Se usará al generar el aula desde el catálogo."
+          className="max-w-none border-border/40 bg-background/80 p-4 shadow-none md:p-4"
+          title="Editar ADN (post-publicación)"
+          description="El ADN principal se define al crear la ruta en Home. Aquí solo retocas lo guardado."
         />
       )}
     </div>
