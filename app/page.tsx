@@ -29,6 +29,7 @@ import { SettingsDialog } from '@/components/settings';
 import { GenerationToolbar } from '@/components/generation/generation-toolbar';
 import { BrandDnaAuthoring } from '@/components/generation/brand-dna-authoring';
 import type { BrandProfile } from '@/lib/types/brand';
+import { isBrandProfileConfigured } from '@/lib/types/brand';
 import { useTheme } from '@/lib/hooks/use-theme';
 import { useAuth } from '@/lib/hooks/use-auth';
 import { canAccessAdmin, canConfigureAi, canReadClientDashboards } from '@/lib/firebase/roles';
@@ -331,9 +332,9 @@ function HomePage() {
         pdfProviderConfig,
         sceneOutlines: null,
         currentStep: 'generating' as const,
-        ...(effectiveBrand?.detected
+        ...(isBrandProfileConfigured(effectiveBrand)
           ? {
-              brandProfile: effectiveBrand,
+              brandProfile: { ...effectiveBrand!, detected: true },
               // Confirmed in Home authoring — skip full-page brand review in preview.
               brandReviewConfirmed: true,
             }

@@ -2,6 +2,39 @@
  * Brand / visual identity profile extracted from uploaded brand manuals.
  */
 
+/** Default palette shown in the inline editor before the user or extract fills values. */
+export const DEFAULT_BRAND_PROFILE: BrandProfile = {
+  detected: false,
+  primaryColor: '#5B9BD5',
+  secondaryColor: '#ED7D31',
+  accentColor: '#FFC000',
+  backgroundColor: '#FFFFFF',
+  fontColor: '#333333',
+};
+
+/** True when the user or extract has set a brand worth applying to generation. */
+export function isBrandProfileConfigured(brand?: BrandProfile | null): boolean {
+  if (!brand) return false;
+  if (brand.detected) return true;
+
+  const d = DEFAULT_BRAND_PROFILE;
+  const norm = (c?: string) => normalizeHexColor(c)?.toUpperCase();
+  return Boolean(
+    brand.logoUrl?.trim() ||
+      brand.logoNotes?.trim() ||
+      brand.fontHeading?.trim() ||
+      brand.fontBody?.trim() ||
+      brand.tone?.trim() ||
+      brand.promptSummary?.trim() ||
+      (brand.doDont?.length ?? 0) > 0 ||
+      (brand.primaryColor && norm(brand.primaryColor) !== norm(d.primaryColor)) ||
+      (brand.secondaryColor && norm(brand.secondaryColor) !== norm(d.secondaryColor)) ||
+      (brand.accentColor && norm(brand.accentColor) !== norm(d.accentColor)) ||
+      (brand.backgroundColor && norm(brand.backgroundColor) !== norm(d.backgroundColor)) ||
+      (brand.fontColor && norm(brand.fontColor) !== norm(d.fontColor)),
+  );
+}
+
 export interface BrandProfile {
   /** True when a brand manual / style guide was detected (or user-confirmed). */
   detected: boolean;
@@ -60,7 +93,7 @@ export function normalizeHexColor(value?: string | null): string | undefined {
 }
 
 export function formatBrandProfileForPrompt(brand?: BrandProfile | null): string {
-  if (!brand?.detected) return '';
+  if (!brand || !isBrandProfileConfigured(brand)) return '';
   const lines: string[] = ['## Brand & visual identity (must follow)'];
   if (brand.primaryColor) lines.push(`- Primary color: ${brand.primaryColor}`);
   if (brand.secondaryColor) lines.push(`- Secondary color: ${brand.secondaryColor}`);
@@ -77,6 +110,11 @@ export function formatBrandProfileForPrompt(brand?: BrandProfile | null): string
     for (const item of brand.doDont.slice(0, 8)) lines.push(`  - ${item}`);
   }
   if (brand.promptSummary) lines.push(`- Summary: ${brand.promptSummary}`);
+  if (brand.logoUrl) {
+    lines.push(
+      '- On the orientation cover (scene 00), place the brand logo prominently (top area). Use the provided logo asset; do not substitute a generic icon.',
+    );
+  }
   lines.push(
     'Use these colors and tone in slide backgrounds, shapes, accents, and copy. Do not invent competing brand colors.',
   );
@@ -91,11 +129,12 @@ export function brandPromptColorVars(brand?: BrandProfile | null): {
   brandBackground: string;
   brandFontColor: string;
 } {
+  const active = brand && isBrandProfileConfigured(brand);
   return {
-    brandPrimary: brand?.detected && brand.primaryColor ? brand.primaryColor : '#5B9BD5',
-    brandSecondary: brand?.detected && brand.secondaryColor ? brand.secondaryColor : '#ED7D31',
-    brandAccent: brand?.detected && brand.accentColor ? brand.accentColor : '#FFC000',
-    brandBackground: brand?.detected && brand.backgroundColor ? brand.backgroundColor : '#FFFFFF',
-    brandFontColor: brand?.detected && brand.fontColor ? brand.fontColor : '#333333',
+    brandPrimary: active && brand?.primaryColor ? brand.primaryColor : '#5B9BD5',
+    brandSecondary: active && brand?.secondaryColor ? brand.secondaryColor : '#ED7D31',
+    brandAccent: active && brand?.accentColor ? brand.accentColor : '#FFC000',
+    brandBackground: active && brand?.backgroundColor ? brand.backgroundColor : '#FFFFFF',
+    brandFontColor: active && brand?.fontColor ? brand.fontColor : '#333333',
   };
 }

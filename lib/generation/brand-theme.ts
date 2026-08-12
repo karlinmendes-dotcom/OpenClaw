@@ -4,7 +4,8 @@
 
 import type { PPTElement, SlideTheme } from '@openmaic/dsl';
 import type { BrandProfile } from '@/lib/types/brand';
-import { normalizeHexColor } from '@/lib/types/brand';
+import { isBrandProfileConfigured, normalizeHexColor } from '@/lib/types/brand';
+import { nanoid } from 'nanoid';
 
 const OFFICE_DEFAULT_THEME: SlideTheme = {
   backgroundColor: '#ffffff',
@@ -64,7 +65,9 @@ function isHexColor(value?: string): value is string {
 }
 
 export function slideThemeFromBrand(brand?: BrandProfile | null): SlideTheme {
-  if (!brand?.detected) return { ...OFFICE_DEFAULT_THEME, themeColors: [...OFFICE_DEFAULT_THEME.themeColors] };
+  if (!brand || !isBrandProfileConfigured(brand)) {
+    return { ...OFFICE_DEFAULT_THEME, themeColors: [...OFFICE_DEFAULT_THEME.themeColors] };
+  }
 
   const primary = isHexColor(brand.primaryColor) ? brand.primaryColor : OFFICE_DEFAULT_THEME.themeColors[0];
   const secondary = isHexColor(brand.secondaryColor)
@@ -98,7 +101,7 @@ export function applyBrandColorsToElements(
   elements: PPTElement[],
   brand?: BrandProfile | null,
 ): PPTElement[] {
-  if (!brand?.detected) return elements;
+  if (!brand || !isBrandProfileConfigured(brand)) return elements;
 
   const primary = canonHex(brand.primaryColor);
   const secondary = canonHex(brand.secondaryColor) || primary;
@@ -155,6 +158,34 @@ export function applyBrandColorsToElements(
 
     return next as PPTElement;
   });
+}
+
+/** Prepends the brand logo on orientation cover slides when a logo URL is stored. */
+export function ensureBrandLogoOnIntro(
+  elements: PPTElement[],
+  brand?: BrandProfile | null,
+  isIntro?: boolean,
+): PPTElement[] {
+  const logoUrl = brand?.logoUrl?.trim();
+  if (!isIntro || !logoUrl || !isBrandProfileConfigured(brand)) return elements;
+
+  const logoEl = {
+    id: `image_${nanoid(8)}`,
+    type: 'image',
+    left: 60,
+    top: 36,
+    width: 160,
+    height: 64,
+    src: logoUrl,
+    rotate: 0,
+  } as PPTElement;
+
+  const hasBrandLogo = elements.some(
+    (el) => el.type === 'image' && (el as { src?: string }).src === logoUrl,
+  );
+  if (hasBrandLogo) return elements;
+
+  return [logoEl, ...elements];
 }
 
 export { OFFICE_DEFAULT_THEME };

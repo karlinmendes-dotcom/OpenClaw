@@ -1,11 +1,12 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { FileUp, Loader2, Palette, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, FileUp, Loader2, Palette, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { BrandDnaPanel } from '@/components/generation/brand-dna-panel';
 import { COURSE_MATERIAL_ACCEPT } from '@/lib/document/mime';
 import type { BrandProfile } from '@/lib/types/brand';
+import { DEFAULT_BRAND_PROFILE, isBrandProfileConfigured } from '@/lib/types/brand';
 import { useSettingsStore } from '@/lib/store/settings';
 import { getCurrentModelConfig } from '@/lib/utils/model-config';
 import { cn } from '@/lib/utils';
@@ -74,7 +75,12 @@ async function extractBrandFromText(text: string, force: boolean): Promise<Brand
     throw new Error(data.error || 'Error al extraer ADN de marca');
   }
 
-  return data.brandProfile?.detected ? (data.brandProfile as BrandProfile) : null;
+  const profile = data.brandProfile as BrandProfile | undefined;
+  if (!profile) return null;
+  if (profile.detected || isBrandProfileConfigured(profile)) {
+    return { ...profile, detected: true };
+  }
+  return null;
 }
 
 export function BrandDnaAuthoring(props: {
@@ -87,13 +93,16 @@ export function BrandDnaAuthoring(props: {
   const [file, setFile] = useState<File | null>(null);
   const [lastText, setLastText] = useState<string>('');
   const [extracting, setExtracting] = useState(false);
-  const [expanded, setExpanded] = useState(Boolean(props.value?.detected));
+  const [expanded, setExpanded] = useState(true);
 
   const pdfProviderId = useSettingsStore((s) => s.pdfProviderId);
+  const configured = isBrandProfileConfigured(props.value);
+  const editorValue = props.value ?? DEFAULT_BRAND_PROFILE;
 
   const runAnalyze = async (sourceFile?: File | null, force = true) => {
     const target = sourceFile ?? file;
     setExtracting(true);
+    setExpanded(true);
     try {
       let text = lastText;
       if (target) {
@@ -106,12 +115,13 @@ export function BrandDnaAuthoring(props: {
       }
       const profile = await extractBrandFromText(text, force);
       if (!profile) {
-        toast.message('No se detectó identidad visual usable en el documento.');
+        toast.message(
+          'No se detectó identidad visual en el manual. Puedes definir colores y logo manualmente abajo.',
+        );
         return;
       }
       props.onChange(profile);
-      setExpanded(true);
-      toast.success('ADN de marca extraído');
+      toast.success('ADN de marca extraído — revisa y ajusta antes de generar');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Error al analizar marca');
     } finally {
@@ -124,8 +134,13 @@ export function BrandDnaAuthoring(props: {
     if (!next) return;
     setFile(next);
     setFileName(next.name);
+    setExpanded(true);
     void runAnalyze(next, true);
   };
+
+  const summaryLine = configured
+    ? `${props.value?.primaryColor || '—'} · ${props.value?.fontHeading || props.value?.fontBody || 'tipografías'}${props.value?.logoUrl ? ' · logo' : ''}`
+    : 'Define colores y logo aquí, o sube un manual para autocompletar';
 
   return (
     <div
@@ -139,11 +154,7 @@ export function BrandDnaAuthoring(props: {
           <Palette className="size-3.5 shrink-0 text-muted-foreground" />
           <div className="min-w-0">
             <div className="text-[11px] font-medium text-foreground">ADN de marca</div>
-            <div className="text-[10px] text-muted-foreground truncate">
-              {props.value?.detected
-                ? `${props.value.primaryColor || '—'} · ${props.value.fontHeading || props.value.fontBody || 'tipografías'}`
-                : `Manual PDF/Office · extractor: ${pdfProviderId || 'default'}`}
-            </div>
+            <div className="text-[10px] text-muted-foreground truncate">{summaryLine}</div>
           </div>
         </div>
         <div className="flex items-center gap-1">
@@ -170,63 +181,58 @@ export function BrandDnaAuthoring(props: {
             ) : (
               <FileUp className="size-3" />
             )}
-            <span className="ml-1.5">{fileName ? 'Cambiar' : 'Analizar manual'}</span>
+            <span className="ml-1.5">
+              {extracting ? 'Analizando…' : fileName ? 'Cambiar manual' : 'Subir manual'}
+            </span>
           </Button>
-          {props.value?.detected && (
-            <>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-7 text-xs"
-                disabled={extracting}
-                onClick={() => setExpanded((v) => !v)}
-              >
-                {expanded ? 'Ocultar' : 'Editar'}
-              </Button>
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className="size-7"
-                disabled={extracting}
-                title="Quitar ADN"
-                onClick={() => {
-                  props.onChange(null);
-                  setFile(null);
-                  setFileName(null);
-                  setLastText('');
-                  setExpanded(false);
-                }}
-              >
-                <X className="size-3.5" />
-              </Button>
-            </>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 text-xs"
+            onClick={() => setExpanded((v) => !v)}
+          >
+            {expanded ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+            <span className="ml-1">{expanded ? 'Ocultar' : 'Editar'}</span>
+          </Button>
+          {configured && (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-7"
+              disabled={extracting}
+              title="Quitar ADN"
+              onClick={() => {
+                props.onChange(null);
+                setFile(null);
+                setFileName(null);
+                setLastText('');
+              }}
+            >
+              <X className="size-3.5" />
+            </Button>
           )}
         </div>
       </div>
 
-      {fileName && !props.value?.detected && !extracting && (
-        <p className="text-[10px] text-muted-foreground">Archivo: {fileName}</p>
+      {fileName && (
+        <p className="text-[10px] text-muted-foreground">
+          {extracting ? `Analizando ${fileName}…` : `Manual: ${fileName}`}
+          {!extracting && !pdfProviderId && ' · extractor: default'}
+          {!extracting && pdfProviderId && ` · extractor: ${pdfProviderId}`}
+        </p>
       )}
 
-      {expanded && props.value?.detected && (
+      {expanded && (
         <BrandDnaPanel
-          value={props.value}
+          variant="inline"
+          value={editorValue}
           onChange={(next) => props.onChange(next)}
-          onConfirm={(next) => {
-            props.onChange(next);
-            toast.success('ADN listo para la ruta');
-          }}
-          onSkip={() => {
-            props.onChange(null);
-            setExpanded(false);
-          }}
-          onReExtract={() => void runAnalyze(null, true)}
+          onReExtract={file || lastText ? () => void runAnalyze(null, true) : undefined}
           isExtracting={extracting}
-          className="max-w-none border-border/40 bg-background/60 p-4 shadow-none md:p-4"
-          title="Identidad visual"
-          description="Se aplicará a la portada y a los slides al generar."
+          className="max-w-none shadow-none"
+          description="Colores, tipografías y logo se aplican a la portada y a los slides al generar la ruta."
         />
       )}
     </div>

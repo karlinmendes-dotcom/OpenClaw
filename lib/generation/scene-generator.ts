@@ -54,7 +54,8 @@ import type {
 import type { ThinkingConfig } from '@/lib/types/provider';
 import { createLogger } from '@/lib/logger';
 import { formatBrandProfileForPrompt, brandPromptColorVars } from '@/lib/types/brand';
-import { applyBrandColorsToElements, slideThemeFromBrand } from '@/lib/generation/brand-theme';
+import { applyBrandColorsToElements, ensureBrandLogoOnIntro, slideThemeFromBrand } from '@/lib/generation/brand-theme';
+import { isBrandProfileConfigured } from '@/lib/types/brand';
 import type { BrandProfile } from '@/lib/types/brand';
 const log = createLogger('Generation');
 
@@ -612,9 +613,31 @@ async function generateSlideContent(
     }
   }
 
+  const isIntroSlide = outline.role === 'intro' || outline.id === 'scene_00_intro';
+  let effectiveImageMapping = imageMapping;
+  if (isBrandProfileConfigured(brandProfile) && brandProfile?.logoUrl?.trim()) {
+    const logoId = 'img_brand_logo';
+    effectiveImageMapping = {
+      ...(imageMapping ?? {}),
+      [logoId]: brandProfile.logoUrl.trim(),
+    };
+    const logoLine = `- ${logoId}: Brand logo (use on scene 00 cover at top)`;
+    if (
+      assignedImagesText === '无可用图片，禁止插入任何 image 元素' ||
+      assignedImagesText.includes('禁止插入')
+    ) {
+      assignedImagesText = logoLine;
+    } else {
+      assignedImagesText += `\n${logoLine}`;
+    }
+  }
+
   const generatedImageEntries = outline.mediaGenerations?.filter((mg) => mg.type === 'image') ?? [];
   const generatedVideoEntries = outline.mediaGenerations?.filter((mg) => mg.type === 'video') ?? [];
-  const hasAssignedImages = (assignedImages?.length ?? 0) > 0;
+  const hasBrandLogoAsset = Boolean(
+    isBrandProfileConfigured(brandProfile) && brandProfile?.logoUrl?.trim(),
+  );
+  const hasAssignedImages = (assignedImages?.length ?? 0) > 0 || hasBrandLogoAsset;
   const generatedImageEnabled = generatedImageEntries.length > 0;
   const generatedVideoEnabled = generatedVideoEntries.length > 0;
   const imageElementEnabled = hasAssignedImages || generatedImageEnabled;
@@ -665,6 +688,7 @@ This is the path PORTADA — not a content lesson.
 - At most 3–4 short bullets; no dense “operational map”
 - Strong brand primary accents on shapes; clean cover composition
 - Avoid multi-column card grids and long body copy
+${brandProfile?.logoUrl ? '- Include the brand logo at the top (img_brand_logo if listed in resources).' : ''}
 `
       : '';
 
@@ -769,7 +793,7 @@ This is the path PORTADA — not a content lesson.
   // Resolve image_id references to actual URLs
   const resolvedElements = resolveImageIds(
     latexProcessedElements,
-    imageMapping,
+    effectiveImageMapping,
     generatedMediaMapping,
   );
   log.debug(`After image resolution: ${resolvedElements.length} elements`);
@@ -781,13 +805,17 @@ This is the path PORTADA — not a content lesson.
   log.debug(`After video reference normalization: ${videoNormalizedElements.length} elements`);
 
   // Process elements, assign unique IDs
-  const processedElements: PPTElement[] = applyBrandColorsToElements(
-    videoNormalizedElements.map((el) => ({
-      ...el,
-      id: `${el.type}_${nanoid(8)}`,
-      rotate: 0,
-    })) as PPTElement[],
+  const processedElements: PPTElement[] = ensureBrandLogoOnIntro(
+    applyBrandColorsToElements(
+      videoNormalizedElements.map((el) => ({
+        ...el,
+        id: `${el.type}_${nanoid(8)}`,
+        rotate: 0,
+      })) as PPTElement[],
+      brandProfile,
+    ),
     brandProfile,
+    isIntroSlide,
   );
 
   // Process background — prefer brand background when solid white / missing
@@ -803,8 +831,8 @@ This is the path PORTADA — not a content lesson.
     }
   }
   if (
-    brandProfile?.detected &&
-    brandProfile.backgroundColor &&
+    isBrandProfileConfigured(brandProfile) &&
+    brandProfile?.backgroundColor &&
     (!background ||
       (background.type === 'solid' &&
         (background.color === '#ffffff' || background.color === '#fff')))
