@@ -479,4 +479,252 @@ describe('legacy document migration', () => {
       sceneId: 'newer-scene',
     });
   });
+
+  test('converts legacy asset references on open and saves the rewrite back', async () => {
+    const documentStore = store();
+    await documentStore.saveDocument({
+      dslVersion: DSL_VERSION,
+      stage: { id: 'stage-1', name: 'Migrated', createdAt: 100, updatedAt: 200 },
+      scenes: [],
+    });
+    const convertAssetRefs = vi.fn(async (document: AppDocument) => ({
+      ...document,
+      stage: { ...document.stage, description: 'converted' },
+    }));
+
+    const result = await accessDocument('stage-1', {
+      store: documentStore,
+      kv: new MemoryKv(),
+      legacyStore: legacy(null),
+      lockManager: lockManager(),
+      convertAssetRefs,
+    });
+
+    expect(convertAssetRefs).toHaveBeenCalledOnce();
+    expect(result.document?.stage.description).toBe('converted');
+    // The converted document was persisted: a later raw load sees the rewrite.
+    expect((await documentStore.loadDocument('stage-1'))?.stage.description).toBe('converted');
+  });
+
+  test('pays no write when the converter returns the document by identity', async () => {
+    const realStore = store();
+    let saves = 0;
+    const countingStore = new Proxy(realStore, {
+      get(target, property) {
+        if (property === 'saveDocument') {
+          return async (document: AppDocument): Promise<void> => {
+            saves += 1;
+            return target.saveDocument(document);
+          };
+        }
+        const value = Reflect.get(target, property, target) as unknown;
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as DocumentStore<AppScene>;
+    await realStore.saveDocument({
+      dslVersion: DSL_VERSION,
+      stage: { id: 'stage-1', name: 'Migrated', createdAt: 100, updatedAt: 200 },
+      scenes: [],
+    });
+    saves = 0;
+
+    const result = await accessDocument('stage-1', {
+      store: countingStore,
+      kv: new MemoryKv(),
+      legacyStore: legacy(null),
+      lockManager: lockManager(),
+      convertAssetRefs: (document) => Promise.resolve(document),
+    });
+
+    expect(result.document?.stage.name).toBe('Migrated');
+    expect(saves).toBe(0);
+  });
+
+  test('converts a canonicalized legacy snapshot before its first save', async () => {
+    const documentStore = store();
+    const kv = new MemoryKv();
+    const convertAssetRefs = vi.fn(async (document: AppDocument) => ({
+      ...document,
+      stage: { ...document.stage, description: 'converted-at-birth' },
+    }));
+
+    const result = await accessDocument('stage-1', {
+      store: documentStore,
+      kv,
+      legacyStore: legacy(snapshot()),
+      lockManager: lockManager(),
+      convertAssetRefs,
+    });
+
+    expect(convertAssetRefs).toHaveBeenCalledOnce();
+    expect(result.document?.stage.description).toBe('converted-at-birth');
+    expect((await documentStore.loadDocument('stage-1'))?.stage.description).toBe(
+      'converted-at-birth',
+    );
+    // The migration metadata still settles against the converted destination.
+    expect(await kv.get('document-migration:stage-1', 'device')).toMatchObject({
+      sourceUpdatedAt: 200,
+    });
+  });
+
+  test('a converter failure does not break loading the document', async () => {
+    const documentStore = store();
+    await documentStore.saveDocument({
+      dslVersion: DSL_VERSION,
+      stage: { id: 'stage-1', name: 'Migrated', createdAt: 100, updatedAt: 200 },
+      scenes: [],
+    });
+
+    const result = await accessDocument('stage-1', {
+      store: documentStore,
+      kv: new MemoryKv(),
+      legacyStore: legacy(null),
+      lockManager: lockManager(),
+      convertAssetRefs: () => Promise.reject(new Error('pool unavailable')),
+    });
+
+    expect(result.document?.stage.name).toBe('Migrated');
+    expect((await documentStore.loadDocument('stage-1'))?.stage).not.toHaveProperty('description');
+  });
+
+  test('a save-back failure does not break loading the converted document', async () => {
+    // Quota pressure or a transient write error must not fail the read: the
+    // converted document opens anyway, and the next open retries the save.
+    const realStore = store();
+    await realStore.saveDocument({
+      dslVersion: DSL_VERSION,
+      stage: { id: 'stage-1', name: 'Migrated', createdAt: 100, updatedAt: 200 },
+      scenes: [],
+    });
+    let writes = 0;
+    const flakyStore = new Proxy(realStore, {
+      get(target, property) {
+        if (property === 'saveDocument') {
+          return (document: AppDocument) => {
+            writes += 1;
+            if (writes === 1) return Promise.reject(new Error('quota exceeded'));
+            return target.saveDocument(document);
+          };
+        }
+        return Reflect.get(target, property);
+      },
+    });
+    const kv = new MemoryKv();
+    const convert = (doc: AppDocument): Promise<AppDocument> =>
+      Promise.resolve({
+        ...doc,
+        stage: { ...doc.stage, name: 'converted' },
+      });
+
+    const first = await accessDocument('stage-1', {
+      store: flakyStore,
+      kv,
+      legacyStore: legacy(null),
+      lockManager: lockManager(),
+      convertAssetRefs: convert,
+    });
+    expect(first.document?.stage.name).toBe('converted');
+    // Nothing persisted from the failed write.
+    expect((await realStore.loadDocument('stage-1'))?.stage.name).toBe('Migrated');
+
+    const second = await accessDocument('stage-1', {
+      store: flakyStore,
+      kv,
+      legacyStore: legacy(null),
+      lockManager: lockManager(),
+      convertAssetRefs: convert,
+    });
+    expect(second.document?.stage.name).toBe('converted');
+    expect((await realStore.loadDocument('stage-1'))?.stage.name).toBe('converted');
+  });
+
+  test('a concurrent write during conversion is reconciled, not overwritten', async () => {
+    // The conversion window can span seconds of URL probing; another browser
+    // writing in that window must not have its edit clobbered by the stale
+    // conversion save. The save path reloads, converts the fresh document,
+    // and returns that.
+    const realStore = store();
+    await realStore.saveDocument({
+      dslVersion: DSL_VERSION,
+      stage: { id: 'stage-1', name: 'Migrated', createdAt: 100, updatedAt: 200 },
+      scenes: [],
+    });
+    let loads = 0;
+    const racingStore = new Proxy(realStore, {
+      get(target, property) {
+        if (property === 'loadDocument') {
+          return async (id: string) => {
+            loads += 1;
+            const doc = await target.loadDocument(id);
+            if (loads === 2 && doc) {
+              // A concurrent editor renamed the stage while conversion ran.
+              return { ...doc, stage: { ...doc.stage, name: 'concurrent edit' } };
+            }
+            return doc;
+          };
+        }
+        return Reflect.get(target, property);
+      },
+    });
+    const convert = (doc: AppDocument): Promise<AppDocument> =>
+      Promise.resolve({ ...doc, stage: { ...doc.stage, description: 'converted' } });
+
+    const result = await accessDocument('stage-1', {
+      store: racingStore,
+      kv: new MemoryKv(),
+      legacyStore: legacy(null),
+      lockManager: lockManager(),
+      convertAssetRefs: convert,
+    });
+
+    // The opened document is the reconciled one: the concurrent edit survives
+    // and the conversion applies on top of it.
+    expect(result.document?.stage.name).toBe('concurrent edit');
+    expect(result.document?.stage.description).toBe('converted');
+    const persisted = await realStore.loadDocument('stage-1');
+    expect(persisted?.stage.name).toBe('concurrent edit');
+    expect(persisted?.stage.description).toBe('converted');
+  });
+
+  test('a concurrent deletion during conversion is honored, not resurrected', async () => {
+    // The reload finds the document gone: saving the stale converted
+    // snapshot would recreate a wiped classroom, so the save is skipped and
+    // the load observes the deletion.
+    const realStore = store();
+    await realStore.saveDocument({
+      dslVersion: DSL_VERSION,
+      stage: { id: 'stage-1', name: 'Migrated', createdAt: 100, updatedAt: 200 },
+      scenes: [],
+    });
+    let loads = 0;
+    const deletingStore = new Proxy(realStore, {
+      get(target, property) {
+        if (property === 'loadDocument') {
+          return async (id: string) => {
+            loads += 1;
+            if (loads === 2) return null; // deleted while conversion ran
+            return target.loadDocument(id);
+          };
+        }
+        return Reflect.get(target, property);
+      },
+    });
+    const convert = (doc: AppDocument): Promise<AppDocument> =>
+      Promise.resolve({ ...doc, stage: { ...doc.stage, description: 'converted' } });
+
+    const result = await accessDocument('stage-1', {
+      store: deletingStore,
+      kv: new MemoryKv(),
+      legacyStore: legacy(null),
+      lockManager: lockManager(),
+      convertAssetRefs: convert,
+    });
+
+    expect(result.document).toBeNull();
+    // Nothing was saved back: the persisted document is the original,
+    // untouched by the conversion that was about to overwrite it.
+    const persisted = await realStore.loadDocument('stage-1');
+    expect(persisted?.stage.name).toBe('Migrated');
+    expect(persisted?.stage).not.toHaveProperty('description');
+  });
 });

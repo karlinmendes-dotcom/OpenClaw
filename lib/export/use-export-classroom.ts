@@ -15,7 +15,12 @@ import {
   type ManifestScene,
   type MediaIndexEntry,
 } from './classroom-zip-types';
-import { collectAudioFiles, collectMediaFiles, actionsToManifest } from './classroom-zip-utils';
+import {
+  collectAudioFiles,
+  collectMediaFiles,
+  actionsToManifest,
+  collectLegacyAudioForExport,
+} from './classroom-zip-utils';
 import type { SpeechAction } from '@/lib/types/action';
 import { createLogger } from '@/lib/logger';
 import {
@@ -78,6 +83,14 @@ export function useExportClassroom() {
         audioIdToPath.set(af.record.id, af.zipPath);
       }
 
+      // 5b. Fetch legacy audio URLs that no local row backs. An unconverted
+      // document can carry narration only as an audioUrl; the field itself
+      // never enters the manifest, so its bytes must.
+      const { audioUrlToPath, blobs: legacyAudioBlobs } = await collectLegacyAudioForExport(
+        scenes,
+        audioIdToPath,
+      );
+
       // 6. Build manifest
       const manifestStage: ManifestStage = {
         name: latestName,
@@ -113,7 +126,7 @@ export function useExportClassroom() {
             order: scene.order,
             content,
             actions: scene.actions
-              ? actionsToManifest(scene.actions, audioIdToPath, agentIdToIndex)
+              ? actionsToManifest(scene.actions, audioIdToPath, agentIdToIndex, audioUrlToPath)
               : undefined,
             whiteboards: scene.whiteboards,
             ...(scene.multiAgent?.enabled
@@ -141,6 +154,9 @@ export function useExportClassroom() {
           duration: af.record.duration,
           voice: af.record.voice,
         };
+      }
+      for (const legacy of legacyAudioBlobs) {
+        mediaIndex[legacy.zipPath] = { type: 'audio', format: legacy.format };
       }
       for (const mf of mediaFiles) {
         mediaIndex[mf.zipPath] = {
@@ -180,6 +196,9 @@ export function useExportClassroom() {
       // 9. Add media blobs to ZIP
       for (const af of audioFiles) {
         zip.file(af.zipPath, af.record.blob);
+      }
+      for (const legacy of legacyAudioBlobs) {
+        zip.file(legacy.zipPath, legacy.blob);
       }
       for (const mf of mediaFiles) {
         zip.file(mf.zipPath, mf.record.blob);

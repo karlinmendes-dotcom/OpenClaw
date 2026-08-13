@@ -1,12 +1,12 @@
 /**
  * Audio Player - Audio player interface
  *
- * Handles audio playback, pause, stop, and other operations
- * Loads pre-generated TTS audio files from IndexedDB
+ * Handles audio playback, pause, stop, and other operations.
+ * Resolves pre-generated TTS audio bytes pool-first through the shared read
+ * path, with the Dexie `audioFiles` table as the legacy fallback.
  *
  */
 
-import { db } from '@/lib/utils/database';
 import { createLogger } from '@/lib/logger';
 
 const log = createLogger('AudioPlayer');
@@ -42,40 +42,47 @@ export class AudioPlayer {
   }
 
   /**
-   * Play audio (from URL or IndexedDB pre-generated cache)
-   * @param audioId Audio ID
-   * @param audioUrl Optional server-generated audio URL (takes priority over IndexedDB)
+   * Play audio for a speech reference.
+   *
+   * The reference is resolved pool-first through the shared read path, so a
+   * stable-id regeneration whose mirror write failed does not keep serving
+   * superseded narration; the Dexie `audioFiles` table remains the fallback
+   * for legacy and imported rows that were never pool-backed.
+   *
+   * Conversion to allocated ids is best-effort: a document whose conversion
+   * was skipped (the lock-free load path) or deferred (a transient fetch
+   * failure) still holds its legacy pair, and an `audioId` with no local
+   * bytes is not silence while the URL beside it may still be live. That URL
+   * is the fallback of last resort, fetched at playback time; a converted
+   * document never carries one.
+   *
+   * @param audioId Audio asset reference (allocated asset id, or a legacy TTS-derived id)
+   * @param legacyUrl The legacy `audioUrl` of an unconverted pair, if present
    * @returns true if audio started playing, false if no audio (TTS disabled or not generated)
    */
-  public async play(audioId: string, audioUrl?: string): Promise<boolean> {
+  public async play(audioId: string, legacyUrl?: string): Promise<boolean> {
     const requestToken = ++this.requestToken;
     try {
-      // 1. Try audioUrl first (server-generated TTS)
-      if (audioUrl) {
-        this.stopAudioElement();
-        if (requestToken !== this.requestToken) return false;
-        this.audio = new Audio();
-        this.audio.src = audioUrl;
-        if (this.muted) this.audio.volume = 0;
-        else this.audio.volume = this.volume;
-        this.audio.defaultPlaybackRate = this.playbackRate;
-        this.audio.playbackRate = this.playbackRate;
-        this.audio.addEventListener('ended', () => {
-          this.onEndedCallback?.();
-        });
-        await this.audio.play();
-        if (requestToken !== this.requestToken) return false;
-        this.audio.playbackRate = this.playbackRate;
-        return true;
-      }
-
-      // 2. Fall back to stored bytes (client-generated TTS), resolved pool-first
-      // so a stable-id regeneration whose mirror write failed does not keep
-      // serving superseded narration.
-      const blob = await resolveBytes(audioId);
+      let blob = await resolveBytes(audioId);
       if (requestToken !== this.requestToken) return false;
 
-      if (!blob) {
+      let directUrl: string | undefined;
+      if (!blob && legacyUrl) {
+        try {
+          const response = await fetch(legacyUrl);
+          blob = response.ok ? await response.blob() : null;
+        } catch {
+          blob = null;
+        }
+        if (requestToken !== this.requestToken) return false;
+        if (!blob) {
+          // A cross-origin legacy URL without CORS headers cannot be fetched,
+          // but a media element is not CORS-bound: hand it the URL directly.
+          directUrl = legacyUrl;
+        }
+      }
+
+      if (!blob && !directUrl) {
         // Pre-generated audio does not exist (generation failed), skip silently
         return false;
       }
@@ -88,8 +95,8 @@ export class AudioPlayer {
       this.audio = new Audio();
 
       // Set audio source
-      const blobUrl = URL.createObjectURL(blob);
-      this.audio.src = blobUrl;
+      const blobUrl = blob ? URL.createObjectURL(blob) : undefined;
+      this.audio.src = blobUrl ?? (directUrl as string);
       if (this.muted) this.audio.volume = 0;
       else this.audio.volume = this.volume;
 
@@ -99,7 +106,7 @@ export class AudioPlayer {
 
       // Set ended callback
       this.audio.addEventListener('ended', () => {
-        URL.revokeObjectURL(blobUrl);
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
         this.onEndedCallback?.();
       });
 
@@ -109,11 +116,11 @@ export class AudioPlayer {
       try {
         await this.audio.play();
       } catch (playError) {
-        URL.revokeObjectURL(blobUrl);
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
         throw playError;
       }
       if (requestToken !== this.requestToken) {
-        URL.revokeObjectURL(blobUrl);
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
         return false;
       }
       // Re-apply after play() — some browsers reset during load

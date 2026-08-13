@@ -27,6 +27,7 @@ import type { AppDocument, AppDocumentOutline, AppStage } from './persistence-ty
 import { readGeneration } from './storage-generation';
 import { getDocumentStore } from './store';
 import { validateAppScene, validateAppStage } from './validators';
+import { collectStageAssetRefs } from '@/lib/media/collect-stage-asset-refs';
 
 export interface LegacyDocumentSnapshot {
   stage: StageRecord;
@@ -45,9 +46,24 @@ export interface DocumentMigrationDeps {
   legacyStore?: LegacyDocumentStore;
   lockManager?: LockManager | null;
   migrateDsl?: (document: unknown) => unknown;
+  /**
+   * App-side legacy asset-reference converter (#1007 part 2, step c). Runs on
+   * every document this layer loads under the document lock, before the
+   * document is handed out or saved at the current DSL version: the pure DSL
+   * ladder cannot read local bytes or probe URLs, so ingesting legacy media
+   * bytes and collapsing `audioUrl`/`audioId` pairs happens here. Injectable
+   * for tests; the default wires Dexie legacy tables and the app asset pool.
+   */
+  convertAssetRefs?: AssetRefConverter;
   /** The mutation callback acquires the runtime shared epoch before writing. */
   storageSharedLockHeld?: boolean;
 }
+
+/**
+ * Rewrites a loaded document's legacy media references to allocated asset ids,
+ * returning the input by identity when nothing converted.
+ */
+export type AssetRefConverter = (document: AppDocument) => Promise<AppDocument>;
 
 export interface DocumentAccessResult {
   document: AppDocument | null;
@@ -75,6 +91,95 @@ export class DocumentStorageGenerationChangedError extends Error {
 const MARKER_PREFIX = 'document-migration:';
 let defaultKv: KVStore | undefined;
 const log = createLogger('DocumentMigration');
+
+/**
+ * Run the legacy asset-reference converter over a loaded document. Conversion
+ * is best-effort on the load path: a failure (pool unavailable, IndexedDB
+ * hiccup) must not break opening the document, so it logs and returns the
+ * document unconverted -- legacy references still resolve through the read
+ * fallbacks, and the next open retries.
+ */
+async function convertLoadedDocument(
+  document: AppDocument,
+  deps: DocumentMigrationDeps,
+  ledger?: string[],
+): Promise<AppDocument> {
+  try {
+    const convert =
+      deps.convertAssetRefs ??
+      (async (value: AppDocument) => {
+        const { convertDocumentAssetRefs } = await import('@/lib/media/convert-legacy-asset-refs');
+        return (await convertDocumentAssetRefs(value, undefined, undefined, ledger)).document;
+      });
+    return await convert(document);
+  } catch (error) {
+    log.warn(
+      `Legacy asset conversion failed for document ${JSON.stringify(document.stage.id)}; ` +
+        'leaving legacy references for a later open',
+      error,
+    );
+    return document;
+  }
+}
+
+/**
+ * Persist a converted document, fenced by the storage generation exactly like
+ * the legacy-migration save below: a conversion write that lands after a
+ * clearDatabase would resurrect a document the user asked to wipe, so the
+ * write fails loud instead. A no-op conversion (identity) pays no write.
+ */
+async function saveConvertedDocument(
+  store: DocumentStore<AppScene, AppStage>,
+  stageId: string,
+  existing: AppDocument,
+  converted: AppDocument,
+  deps: DocumentMigrationDeps,
+  expectedGeneration: number,
+): Promise<AppDocument | null> {
+  if (converted === existing) return existing;
+  if ((await readGeneration(deps.kv)) !== expectedGeneration) {
+    throw new DocumentStorageGenerationChangedError(stageId);
+  }
+  try {
+    // Conversion may have spent seconds probing legacy URLs, and the document
+    // lock does not coordinate independent browsers: another client can have
+    // written while we converted. Reload and reconcile instead of blindly
+    // overwriting -- a fresh read that differs from what we converted gets
+    // its own conversion pass, and that is what we save.
+    const latest = await store.loadDocument(stageId);
+    if (!latest) {
+      // The document was deleted while conversion ran. That is a concurrent
+      // deletion, not a save target: saving the stale snapshot would recreate
+      // the wiped document. The caller's cleanup rolls the conversion's side
+      // effects back.
+      return null;
+    }
+    if (
+      !isEqual(
+        omitUndefinedObjectMembers(stripDocument(latest)),
+        omitUndefinedObjectMembers(stripDocument(existing)),
+      )
+    ) {
+      const reConverted = await convertLoadedDocument(latest, deps);
+      await store.saveDocument(reConverted);
+      return reConverted;
+    }
+    await store.saveDocument(converted);
+    return converted;
+  } catch (error) {
+    // Best-effort: a readable document must not fail to open because the
+    // save-back did (quota pressure, a transient write error). The converted
+    // document still opens, unconverted legacy references keep their
+    // playback fallbacks, and the next open retries both. The generation
+    // fence above stays fatal: it is a cross-tab write race, not a
+    // persistence hiccup.
+    log.warn(
+      `Converted document ${JSON.stringify(stageId)} could not be saved back; will retry on next open`,
+      error,
+    );
+    return converted;
+  }
+}
 
 function resolveStore(deps: DocumentMigrationDeps): DocumentStore<AppScene, AppStage> {
   return deps.store ? getDocumentStore({ store: deps.store }) : getDocumentStore();
@@ -198,6 +303,15 @@ export function migrateDocumentForVerification(
   return outline === undefined ? migrated : { ...migrated, outline };
 }
 
+/** The comparable projection of a document: scenes order-independent, envelope fields aside. */
+function stripDocument(document: AppDocument): unknown {
+  return {
+    stage: document.stage,
+    scenes: [...document.scenes].sort((a, b) => a.order - b.order),
+    outline: document.outline,
+  };
+}
+
 function assertMigrationVerified(
   expected: AppDocument,
   actual: AppDocument,
@@ -205,15 +319,10 @@ function assertMigrationVerified(
 ): void {
   assertValidDestination(expected.stage.id, actual);
   const migratedExpected = migrateDocumentForVerification(expected, migrateDsl);
-  const strip = (document: AppDocument) => ({
-    stage: document.stage,
-    scenes: [...document.scenes].sort((a, b) => a.order - b.order),
-    outline: document.outline,
-  });
   if (
     !isEqual(
-      omitUndefinedObjectMembers(strip(actual)),
-      omitUndefinedObjectMembers(strip(migratedExpected)),
+      omitUndefinedObjectMembers(stripDocument(actual)),
+      omitUndefinedObjectMembers(stripDocument(migratedExpected)),
     )
   ) {
     throw new Error(
@@ -265,45 +374,182 @@ async function migrateLocked(
   expectedGeneration: number,
 ): Promise<DocumentAccessResult> {
   // Lock order: the per-stage document lock is acquired by the caller before
-  // this global shared epoch. This matches the established per-stage -> global
+  // the global shared epoch. This matches the established per-stage -> global
   // order and prevents clearDatabase from interleaving with migration commit.
-  return withRuntimeStorageSharedLock(async () => {
-    const store = resolveStore(deps);
-    const existing = await store.loadDocument(stageId);
-    if (existing) {
-      assertValidDestination(stageId, existing);
-      const snapshot = await getLegacyDocumentStore(deps).read(stageId);
-      if (snapshot) {
-        const kv = resolveKv(deps);
-        const markerKey = `${MARKER_PREFIX}${stageId}`;
-        if (!(await kv.get<MigrationMarker>(markerKey, 'device'))) {
-          try {
-            assertMigrationVerified(canonicalize(snapshot), existing, deps.migrateDsl);
-          } catch (error) {
-            log.warn(
-              `Legacy snapshot diverges from authoritative destination for stage ${stageId}; migration marker was not written`,
-              error,
-            );
-            return { document: existing, readOnlyLegacy: false };
-          }
+  const store = resolveStore(deps);
+
+  // Phase 1, shared lock: the reads. They are cheap, and they must be inside
+  // the lock because clearDatabase bumps the generation before it deletes,
+  // so a read outside the lock can observe content whose epoch already moved
+  // and match the fence anyway.
+  const probe = await withRuntimeStorageSharedLock(async () => {
+    let existing: AppDocument | null = null;
+    let snapshot: LegacyDocumentSnapshot | null = null;
+    try {
+      existing = await store.loadDocument(stageId);
+      if (existing) assertValidDestination(stageId, existing);
+      snapshot = await getLegacyDocumentStore(deps).read(stageId);
+    } catch (error) {
+      // A clear that landed mid-read closes the database out from under it.
+      // The phase-3 fence redoes the reads inside the lock.
+      if (!(error instanceof Error && error.name === 'DatabaseClosedError')) throw error;
+      return null;
+    }
+    // finishMigrationMetadata runs when the marker already exists or the
+    // snapshot verifies; a diverged snapshot skips it, so the destination is
+    // converted and persisted exactly like the main exit and diverged
+    // documents are not stranded with legacy references forever.
+    let metadataPending = false;
+    if (existing && snapshot) {
+      const kv = resolveKv(deps);
+      const markerKey = `${MARKER_PREFIX}${stageId}`;
+      if (await kv.get<MigrationMarker>(markerKey, 'device')) {
+        metadataPending = true;
+      } else {
+        try {
+          assertMigrationVerified(canonicalize(snapshot), existing, deps.migrateDsl);
+          metadataPending = true;
+        } catch (error) {
+          log.warn(
+            `Legacy snapshot diverges from authoritative destination for stage ${stageId}; migration marker was not written`,
+            error,
+          );
         }
-        await finishMigrationMetadata(snapshot, kv);
       }
-      return { document: existing, readOnlyLegacy: false };
+    }
+    return {
+      existing,
+      snapshot,
+      metadataPending,
+      generation: await readGeneration(deps.kv),
+    };
+  });
+
+  if (probe !== null && probe.existing === null && probe.snapshot === null) {
+    return { document: null, readOnlyLegacy: false };
+  }
+
+  // Phase 2, no lock: the expensive part. URL probing can consume the full
+  // aggregate budget, and a shared lock held that long fails clearDatabase's
+  // five-second exclusive acquisition on an unrelated slow URL. Every pass
+  // shares one ledger so a discarded or superseded result still owns its
+  // side effects.
+  const passLedger: string[] = [];
+  const converted = probe?.existing
+    ? await convertLoadedDocument(probe.existing, deps, passLedger)
+    : null;
+  // The birth path converts the canonicalized legacy aggregate before it is
+  // first saved, so the destination is born with allocated asset ids where
+  // bytes are available. The verification migrates `expected` through the
+  // pure ladder before comparing, so a kept co-present pair (which the
+  // ladder preserves) verifies consistently.
+  const expected =
+    probe && !probe.existing && probe.snapshot
+      ? await convertLoadedDocument(canonicalize(probe.snapshot), deps, passLedger)
+      : null;
+
+  // Phase 3, shared lock: fence, reconcile, commit.
+  return withRuntimeStorageSharedLock(async () => {
+    // Every exit rolls back the ledger entries the returned document does
+    // not reference: a null answer (a concurrent deletion, an epoch change)
+    // releases them all, and a reconciled or redone document keeps exactly
+    // what it uses.
+    const cleanup = async (finalDoc: AppDocument | null): Promise<void> => {
+      if (passLedger.length === 0) return;
+      const { rollbackConvertedAllocations } =
+        await import('@/lib/media/convert-legacy-asset-refs');
+      if (!finalDoc) {
+        await rollbackConvertedAllocations(stageId, passLedger);
+        return;
+      }
+      const referenced = collectStageAssetRefs(finalDoc, {
+        mediaRows: [],
+        audioRows: [],
+      }).referenced;
+      const orphans = passLedger.filter((id) => !referenced.has(id));
+      await rollbackConvertedAllocations(stageId, orphans);
+    };
+
+    const currentGeneration = await readGeneration(deps.kv);
+    if (probe === null || currentGeneration !== probe.generation) {
+      // The probe raced an epoch change (or never read at all): redo the
+      // reads inside the lock and answer from what is actually there. This
+      // path converts under the lock, which is slow only in the rare case it
+      // exists for.
+      const current = await store.loadDocument(stageId);
+      if (current) {
+        assertValidDestination(stageId, current);
+        const fresh = await convertLoadedDocument(current, deps, passLedger);
+        const settled = await saveConvertedDocument(
+          store,
+          stageId,
+          current,
+          fresh,
+          deps,
+          currentGeneration,
+        );
+        await cleanup(settled);
+        return { document: settled, readOnlyLegacy: false };
+      }
+      const freshSnapshot = await getLegacyDocumentStore(deps).read(stageId);
+      if (!freshSnapshot) {
+        await cleanup(null);
+        return { document: null, readOnlyLegacy: false };
+      }
+      const freshExpected = await convertLoadedDocument(
+        canonicalize(freshSnapshot),
+        deps,
+        passLedger,
+      );
+      try {
+        await store.saveDocument(freshExpected);
+      } catch (error) {
+        // A failed first save leaves the pass's side effects unattached;
+        // roll them back before the error surfaces.
+        await cleanup(null);
+        throw error;
+      }
+      const actual = await store.loadDocument(stageId);
+      if (!actual) throw new Error(`Legacy migration lost document ${JSON.stringify(stageId)}`);
+      assertMigrationVerified(freshExpected, actual, deps.migrateDsl);
+      await finishMigrationMetadata(freshSnapshot, resolveKv(deps));
+      await cleanup(actual);
+      return { document: actual, readOnlyLegacy: false };
     }
 
-    const snapshot = await getLegacyDocumentStore(deps).read(stageId);
-    if (!snapshot) return { document: null, readOnlyLegacy: false };
-    const expected = canonicalize(snapshot);
-    if ((await readGeneration(deps.kv)) !== expectedGeneration) {
-      throw new DocumentStorageGenerationChangedError(stageId);
+    if (probe.existing && converted) {
+      if (probe.snapshot && probe.metadataPending) {
+        await finishMigrationMetadata(probe.snapshot, resolveKv(deps));
+      }
+      const settled = await saveConvertedDocument(
+        store,
+        stageId,
+        probe.existing,
+        converted,
+        deps,
+        probe.generation,
+      );
+      await cleanup(settled);
+      return { document: settled, readOnlyLegacy: false };
     }
-    await store.saveDocument(expected);
+
+    if (!probe.snapshot || !expected) {
+      await cleanup(null);
+      return { document: null, readOnlyLegacy: false };
+    }
+    try {
+      await store.saveDocument(expected);
+    } catch (error) {
+      // A failed first save leaves the pass's side effects unattached;
+      // roll them back before the error surfaces.
+      await cleanup(null);
+      throw error;
+    }
     const actual = await store.loadDocument(stageId);
     if (!actual) throw new Error(`Legacy migration lost document ${JSON.stringify(stageId)}`);
     assertMigrationVerified(expected, actual, deps.migrateDsl);
-
-    await finishMigrationMetadata(snapshot, resolveKv(deps));
+    await finishMigrationMetadata(probe.snapshot, resolveKv(deps));
+    await cleanup(actual);
     return { document: actual, readOnlyLegacy: false };
   });
 }
@@ -360,6 +606,10 @@ export async function accessDocument(
     );
   } catch (error) {
     if (!(error instanceof DocumentLockUnavailableError)) throw error;
+    // Reference conversion is deliberately skipped on the lock-free fallback:
+    // allocating assets and saving the rewrite without cross-realm exclusion
+    // could double-allocate against a peer realm. Legacy references still
+    // resolve through the read fallbacks, and a later locked open converts.
     const destination = await resolveStore(deps).loadDocument(stageId);
     if (destination) {
       assertValidDestination(stageId, destination);

@@ -25,6 +25,34 @@ import {
 export interface ClassroomPayload {
   stage: Stage;
   scenes: Scene[];
+  /**
+   * Pool assets this payload's conversion freshly allocated. A caller that
+   * discards the payload (a superseded load, a rejected hydration) must roll
+   * these back; otherwise they would outlive the classroom they were made
+   * for.
+   */
+  allocatedAssetIds?: string[];
+}
+
+/**
+ * Undo a discarded payload's conversion side effects: the pool entries, and
+ * the Dexie compatibility rows keyed by them (audio by the allocated id,
+ * media by the stage-scoped compound key). Idempotent and best-effort.
+ */
+async function rollbackConvertedAllocations(
+  stageId: string,
+  allocatedIds: readonly string[],
+): Promise<void> {
+  if (allocatedIds.length === 0) return;
+  const [{ removeAsset }, { db }] = await Promise.all([
+    import('@/lib/media/asset-pool'),
+    import('@/lib/utils/database'),
+  ]);
+  for (const id of allocatedIds) {
+    await removeAsset(id).catch(() => undefined);
+    await db.audioFiles.delete(id).catch(() => undefined);
+    await db.mediaFiles.delete(`${stageId}:${id}`).catch(() => undefined);
+  }
 }
 
 interface Logger {
@@ -52,7 +80,10 @@ export interface RunClassroomLoadArgs<TMediaTasks = unknown> {
   isCurrent: () => boolean;
   loadFromStorage: (classroomId: string, loadToken: StageSceneLoadToken) => Promise<void>;
   getCurrentStage: () => Stage | null;
-  fetchClassroom: (classroomId: string) => Promise<ClassroomPayload | null>;
+  fetchClassroom: (
+    classroomId: string,
+    shouldConvert?: () => boolean,
+  ) => Promise<ClassroomPayload | null>;
   applyFallbackScenes: (args: {
     loadToken: StageSceneLoadToken;
     stage: Stage;
@@ -125,18 +156,38 @@ export async function runClassroomLoad<TMediaTasks = unknown>({
 
     if (!getCurrentStage()) {
       log.info('No IndexedDB data, trying server-side storage for:', classroomId);
-      const classroom = await fetchClassroom(classroomId);
-      if (!isCurrent()) return;
+      // Conversion has pool and Dexie side effects, so it runs only while
+      // this load is still the current one; a superseded load fetches the
+      // payload but never converts it.
+      const classroom = await fetchClassroom(classroomId, isCurrent);
+      // A discarded payload must not keep what its conversion allocated.
+      // Rollback ownership lives ahead of every discard point: supersession
+      // can land between the conversion's last liveness check and any of the
+      // returns below, and the ledger also covers the Dexie compatibility
+      // rows, not just the pool entries.
+      const rollbackPayload = async () => {
+        if (classroom) {
+          await rollbackConvertedAllocations(classroom.stage.id, classroom.allocatedAssetIds ?? []);
+        }
+      };
+      if (!isCurrent()) {
+        await rollbackPayload();
+        return;
+      }
 
       if (classroom) {
         const { stage, scenes } = classroom;
         const applied = await applyFallbackScenes({ loadToken, stage, scenes });
-        if (!isCurrent()) return;
+        if (!isCurrent()) {
+          await rollbackPayload();
+          return;
+        }
         if (!applied) {
           log.info('Stage changed during server-side fallback hydration, skipping load:', {
             requestedStageId: stage.id,
             latestStageId: getCurrentStage()?.id,
           });
+          await rollbackPayload();
           return;
         }
         log.info('Loaded from server-side storage:', classroomId);
@@ -236,7 +287,10 @@ export async function runClassroomLoad<TMediaTasks = unknown>({
   }
 }
 
-export async function fetchClassroomFromApi(classroomId: string): Promise<ClassroomPayload | null> {
+export async function fetchClassroomFromApi(
+  classroomId: string,
+  shouldConvert: () => boolean = () => true,
+): Promise<ClassroomPayload | null> {
   const res = await fetch(`/api/classroom?id=${encodeURIComponent(classroomId)}`);
   if (!res.ok) return null;
 
@@ -245,7 +299,45 @@ export async function fetchClassroomFromApi(classroomId: string): Promise<Classr
     classroom?: ClassroomPayload;
   };
   if (!json.success || !json.classroom) return null;
-  return json.classroom;
+  // Conversion allocates pool assets and writes compatibility rows, so it
+  // must not run for a load the caller has already superseded: the payload
+  // would be discarded while the side effects stayed. The unconverted
+  // payload carries no side effects at all, and the document load path
+  // retries conversion on the next open.
+  if (!shouldConvert()) return json.classroom;
+  // A server classroom payload is a pre-conversion transport: its speech
+  // actions still carry the serving URL beside a derived audioId, and its
+  // media bytes live behind that URL, not in any local store. Convert before
+  // the payload is applied or persisted, so the classroom is born with
+  // allocated asset ids and the raw URLs are never stored. Conversion failure
+  // degrades to the unconverted payload rather than blocking the load -- the
+  // document load path retries conversion on the next open.
+  const { convertDocumentAssetRefs } = await import('@/lib/media/convert-legacy-asset-refs');
+  // The pass shares its allocation ledger with us, so every failure mode --
+  // a liveness abort or an ordinary worker error -- rolls back what it
+  // committed, not just the aborts.
+  const allocated: string[] = [];
+  try {
+    // The guard travels into the conversion: a load superseded mid-fetch
+    // stops producing side effects as soon as it is known to be unwanted,
+    // and the abort degrades to the unconverted payload like any failure.
+    const converted = await convertDocumentAssetRefs(
+      { ...json.classroom },
+      undefined,
+      shouldConvert,
+      allocated,
+    );
+    return {
+      stage: converted.document.stage,
+      scenes: converted.document.scenes,
+      allocatedAssetIds: converted.allocatedIds,
+    };
+  } catch {
+    // The caller is discarding this payload: roll back whatever the pass
+    // committed so a stale or failed load leaves nothing behind.
+    await rollbackConvertedAllocations(json.classroom.stage.id, allocated);
+    return json.classroom;
+  }
 }
 
 export function applyClassroomStageAndScenes(
