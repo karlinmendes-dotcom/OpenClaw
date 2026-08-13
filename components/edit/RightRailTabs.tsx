@@ -40,16 +40,16 @@ export interface RightRailTabsProps {
 }
 
 /**
- * Tabbed right rail: AI editor | classroom roster
+ * Tabbed right rail: "Edit with AI" | "Classroom roster"
  *
  * Owns the aside wrapper, resize handle, collapse state, and tab state.
  * The AgentPanel is rendered in naked (no-wrapper) mode for the AI tab;
- * the roster tab renders AgentRosterPanel. Both are kept mounted so state
+ * the the roster tab renders AgentRosterPanel. Both are kept mounted so state
  * is preserved when switching tabs (hidden via CSS).
  *
- * The AI editor tab is gated by shouldRenderAgentPanel — when the current
+ * The "Edit with AI" tab is gated by shouldRenderAgentPanel — when the current
  * scene type does not support AI editing, the tab is hidden and the active tab
- * falls back to roster (which is always available, as agents are stage-level).
+ * falls back to the roster (which is always available, as agents are stage-level).
  */
 export function RightRailTabs({
   scene,
@@ -172,13 +172,13 @@ export function RightRailTabs({
         >
           {showAiTab && (
             <RailTabButton
-              label={t('edit.agent.title')}
+              label="Edit with AI"
               active={activeTab === 'ai'}
               onClick={() => setActiveTab('ai')}
             />
           )}
           <RailTabButton
-            label={t('edit.roster.title')}
+            label={t('agents.roster.title')}
             icon={<UsersRound className="size-[15px]" />}
             active={activeTab === 'agents'}
             onClick={() => setActiveTab('agents')}
