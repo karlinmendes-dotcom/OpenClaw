@@ -956,6 +956,143 @@ describe('HttpAssetStore snapshot behavior', () => {
     expect(heads).toBe(2);
   });
 
+  test('a descriptor answer is followed with no deployment headers, and labels from the descriptor', async () => {
+    // Indirect egress for the packaged client: the byte GET asks for a
+    // descriptor, and the signed URL is fetched without any of the
+    // deployment's headers -- automatic redirect following would forward
+    // them to the object store's origin.
+    const seen: Array<{ method: string; url: string; headers: HeadersInit | undefined }> = [];
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      seen.push({ method, url, headers: init?.headers });
+      if (url === 'https://objects.example/signed') {
+        // The object store's answer: the pinned content type, no revision.
+        return new Response(new Blob(['signed-bytes'], { type: 'image/png' }), {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        });
+      }
+      if (method === 'HEAD') {
+        return new Response(null, {
+          status: 200,
+          headers: { 'x-asset-revision': '7', 'content-type': 'image/png' },
+        });
+      }
+      return new Response(JSON.stringify({ url: 'https://objects.example/signed', revision: 7 }), {
+        status: 200,
+        headers: {
+          'content-type': 'application/vnd.openmaic.asset-descriptor+json',
+          'x-asset-revision': '7',
+        },
+      });
+    });
+    const store = new HttpAssetStore({
+      baseUrl: 'https://assets.invalid',
+      fetch,
+      headers: () => ({ 'x-api-key': 'deployment-secret' }),
+    });
+    stores.push(store);
+
+    const url = await store.resolve('asset');
+    expect(url).not.toBeNull();
+    expect(blobForObjectUrl(url!)?.type).toBe('image/png');
+
+    const [byteGet, signedGet] = seen;
+    expect(byteGet?.method).toBe('GET');
+    // The descriptor is preferred, but bytes stay acceptable: a strict
+    // negotiating layer must never see a descriptor-only demand.
+    expect(new Headers(byteGet?.headers).get('accept')).toBe(
+      'application/vnd.openmaic.asset-descriptor+json, */*;q=0.9',
+    );
+    expect(signedGet?.url).toBe('https://objects.example/signed');
+    expect(new Headers(signedGet?.headers).get('x-api-key')).toBeNull();
+    expect(signedGet?.headers).toBeUndefined();
+
+    // The label came from the descriptor: a warm resolve revalidates against
+    // it and keeps the snapshot.
+    const again = await store.resolve('asset');
+    expect(again).toBe(url);
+    expect(seen[seen.length - 1]?.method).toBe('HEAD');
+  });
+
+  test('a signed URL whose object is gone is a miss, not a malformed response', async () => {
+    // Reclamation landing between the mint and the fetch: the entry was owned
+    // and readable when the descriptor was issued, so the object store's 404
+    // reports the same physical state a direct read reports as a miss. What a
+    // read means must not depend on the deployment's egress setting.
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+      if (String(input) === 'https://objects.example/collected') {
+        return new Response('NoSuchKey', { status: 404 });
+      }
+      return new Response(
+        JSON.stringify({ url: 'https://objects.example/collected', revision: 7 }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/vnd.openmaic.asset-descriptor+json' },
+        },
+      );
+    });
+    const store = new HttpAssetStore({ baseUrl: 'https://assets.invalid', fetch });
+    stores.push(store);
+
+    await expect(store.resolve('asset')).resolves.toBeNull();
+  });
+
+  test('a signed URL failing for any other reason stays a malformed response', async () => {
+    // A 403 is not a miss: with S3 it is what a missing object looks like when
+    // the signing identity lacks s3:ListBucket, and it is equally what a real
+    // credential fault looks like. Reporting it as a miss would hide the fault.
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+      if (String(input) === 'https://objects.example/denied') {
+        return new Response('AccessDenied', { status: 403 });
+      }
+      return new Response(JSON.stringify({ url: 'https://objects.example/denied', revision: 7 }), {
+        status: 200,
+        headers: { 'content-type': 'application/vnd.openmaic.asset-descriptor+json' },
+      });
+    });
+    const store = new HttpAssetStore({ baseUrl: 'https://assets.invalid', fetch });
+    stores.push(store);
+
+    await expect(store.resolve('asset')).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
+  });
+
+  test('a malformed egress descriptor fails as MALFORMED_RESPONSE', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+      return new Response(JSON.stringify({ url: 'https://objects.example/signed' }), {
+        status: 200,
+        headers: { 'content-type': 'application/vnd.openmaic.asset-descriptor+json' },
+      });
+    });
+    const store = new HttpAssetStore({ baseUrl: 'https://assets.invalid', fetch });
+    stores.push(store);
+
+    await expect(store.resolve('asset')).rejects.toMatchObject({
+      code: 'MALFORMED_RESPONSE',
+    });
+  });
+
+  test('a media type that merely begins with the descriptor type is served as bytes', async () => {
+    // Only the exact essence identifies a descriptor; a longer type naming a
+    // real payload must not be parsed as one.
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+      return new Response(new Blob(['payload'], { type: 'text/plain' }), {
+        status: 200,
+        headers: {
+          'content-type': 'application/vnd.openmaic.asset-descriptor+json-seq',
+          'x-asset-revision': '4',
+        },
+      });
+    });
+    const store = new HttpAssetStore({ baseUrl: 'https://assets.invalid', fetch });
+    stores.push(store);
+
+    const url = await store.resolve('asset');
+    expect(url).not.toBeNull();
+    expect(blobForObjectUrl(url!)?.type).toBe('application/vnd.openmaic.asset-descriptor+json-seq');
+  });
+
   test('an unclassifiable HEAD falls back to GET and is never treated as a miss', async () => {
     let requests = 0;
     const fetch = vi.fn<typeof globalThis.fetch>(async (_input, init) => {

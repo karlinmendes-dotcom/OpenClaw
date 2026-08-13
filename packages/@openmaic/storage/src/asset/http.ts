@@ -3,6 +3,7 @@ import { assertHttpBaseUrl } from '../http/base-url.js';
 import { assertJsonValue } from '../runtime/json-value.js';
 import { ObjectUrlCache } from './blob.js';
 import type { AssetId } from './id.js';
+import { ASSET_DESCRIPTOR_MEDIA_TYPE } from './types.js';
 
 export interface HttpAssetHeadersContext {
   method: string;
@@ -204,6 +205,15 @@ export class HttpAssetStore implements StorageProvider {
     }
     const headers = await this.headers(method, path, body !== undefined);
     if (body !== undefined) headers['content-type'] = body.type;
+    if (method === 'GET') {
+      // Ask for a descriptor answer on the byte read, while still accepting
+      // ordinary bytes: a redirect-egress server returns the signed URL in a
+      // JSON body, and a direct or non-signing one serves the bytes as
+      // before. Advertising only the descriptor would let a strict
+      // negotiating layer answer 406; the wildcard keeps bytes acceptable.
+      // Accept is CORS-safelisted, so the negotiation adds no preflight.
+      headers['accept'] = `${ASSET_DESCRIPTOR_MEDIA_TYPE}, */*;q=0.9`;
+    }
     try {
       return await this.fetchImpl(`${this.baseUrl}${path}`, {
         method,
@@ -361,18 +371,112 @@ export class HttpAssetStore implements StorageProvider {
       }
       throw error;
     }
-    const identity = responseIdentity(response);
-    if (response.status !== 200 || identity === null) {
-      throw malformed(
-        response.status,
-        '@openmaic/storage: asset byte response must carry content type and revision',
-      );
-    }
+    let identity: ObjectUrlIdentity | null = null;
     let bytes: ArrayBuffer;
-    try {
-      bytes = await response.arrayBuffer();
-    } catch {
-      throw malformed(response.status, '@openmaic/storage: asset byte response could not be read');
+    // Exact essence match, case-insensitive as media types are: a longer
+    // media type that merely begins with the reserved value is a legitimate
+    // payload type, not a descriptor.
+    const servedEssence = response.headers.get('content-type')?.split(';', 1)[0]?.trim();
+    if (servedEssence?.toLowerCase() === ASSET_DESCRIPTOR_MEDIA_TYPE) {
+      // Indirect egress, answered as a descriptor rather than a redirect.
+      // Following a 302 would forward this request's headers -- the
+      // deployment's custom credential headers included; only Authorization
+      // is stripped across origins -- to the object store. The descriptor
+      // carries the revision, and the bytes are fetched with no deployment
+      // headers at all.
+      let descriptor: unknown;
+      try {
+        descriptor = await response.json();
+      } catch {
+        throw malformed(
+          response.status,
+          '@openmaic/storage: asset egress descriptor could not be read',
+        );
+      }
+      const signedUrl =
+        typeof descriptor === 'object' && descriptor !== null && 'url' in descriptor
+          ? (descriptor as { url?: unknown }).url
+          : undefined;
+      const revision =
+        typeof descriptor === 'object' && descriptor !== null && 'revision' in descriptor
+          ? (descriptor as { revision?: unknown }).revision
+          : undefined;
+      if (
+        typeof signedUrl !== 'string' ||
+        signedUrl === '' ||
+        typeof revision !== 'number' ||
+        !Number.isSafeInteger(revision) ||
+        revision < 1
+      ) {
+        throw malformed(
+          response.status,
+          '@openmaic/storage: asset egress descriptor must carry a url and revision',
+        );
+      }
+      let byteResponse: Response;
+      try {
+        byteResponse = await this.fetchImpl(signedUrl, {
+          cache: 'no-store',
+          credentials: 'omit',
+        });
+      } catch {
+        throw new HttpAssetStoreError(
+          0,
+          'HTTP_REQUEST_FAILED',
+          '@openmaic/storage: asset HTTP request failed',
+        );
+      }
+      if (byteResponse.status === 404) {
+        // A miss reported by the byte layer instead of by the registry, and
+        // answered exactly as a registry miss is above. The entry was owned and
+        // readable when the URL was minted, so the only way its bytes are gone
+        // is reclamation landing between the mint and this fetch -- the same
+        // physical state the direct path reports as a miss, because the byte
+        // layer's contract calls an absent object a miss rather than an error.
+        // Reporting MALFORMED_RESPONSE here would make one state read
+        // differently depending on the deployment's egress setting.
+        this.identities.delete(id);
+        await this.urls.invalidate(id);
+        return { url: null, retry: false };
+      }
+      if (!byteResponse.ok) {
+        throw malformed(
+          byteResponse.status,
+          '@openmaic/storage: asset signed URL did not serve bytes',
+        );
+      }
+      const mediaType = byteResponse.headers.get('content-type');
+      if (mediaType === null || mediaType === '') {
+        throw malformed(
+          byteResponse.status,
+          '@openmaic/storage: asset byte response must carry content type and revision',
+        );
+      }
+      identity = { revision: String(revision), mediaType };
+      try {
+        bytes = await byteResponse.arrayBuffer();
+      } catch {
+        throw malformed(
+          byteResponse.status,
+          '@openmaic/storage: asset byte response could not be read',
+        );
+      }
+    } else {
+      identity = responseIdentity(response);
+      if (response.status !== 200 || identity === null) {
+        throw malformed(
+          response.status,
+          '@openmaic/storage: asset byte response must carry content type and revision',
+        );
+      }
+      try {
+        bytes = await response.arrayBuffer();
+      } catch {
+        throw malformed(
+          response.status,
+          '@openmaic/storage: asset byte response could not be read',
+        );
+      }
     }
     if (this.generation(id) !== generation) return { url: null, retry: true };
     const url = await this.urls.resolve(id, identity, async () => {
