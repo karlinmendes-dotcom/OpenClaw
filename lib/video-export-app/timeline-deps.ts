@@ -28,9 +28,10 @@ import type {
 } from '@openmaic/dsl';
 import type { AssetMeta, AssetSource, GeometryProbe, TimingProbe } from '@/lib/video-export';
 import type { Scene, SlideContent } from '@/lib/types/stage';
+import { enumerateAssetManifest } from '@openmaic/dsl';
 import { isMediaPlaceholder } from '@/lib/store/media-generation';
 import { measureSlideElementGeometry, type MeasuredGeometry } from '@openmaic/renderer/snapshot';
-import { db, type AudioFileRecord, type MediaFileRecord } from '@/lib/utils/database';
+import { db, mediaFileKey, type AudioFileRecord, type MediaFileRecord } from '@/lib/utils/database';
 import { useMediaGenerationStore } from '@/lib/store/media-generation';
 import { resolveVideoMediaForElement } from '@/lib/media/media-task-resolution';
 import { resolveAudioBlob } from '@/lib/media/resolve-audio-bytes';
@@ -202,6 +203,14 @@ export async function createVideoTimelineDeps(input: {
 }): Promise<VideoTimelineDeps> {
   const { stage, scenes, skipGeometry = false } = input;
 
+  // The standardized asset manifest names exactly the references this document
+  // holds. Both record loads below take their id sets from it: the audio load
+  // keeps its action walk only for the legacy-URL fallback (an audioUrl is not
+  // a manifest ref), and the media load no longer scans the table -- a row no
+  // document reference names (an orphan) was never reachable through the
+  // scene-scoped bridge anyway, and now is not even read.
+  const assetManifest = enumerateAssetManifest({ stage, scenes });
+
   // Audio: load only the records referenced by speech actions.
   const speechPairs: Array<{ audioId?: string; audioUrl?: string }> = [];
   for (const scene of scenes) {
@@ -215,8 +224,8 @@ export async function createVideoTimelineDeps(input: {
     }
   }
   const audioIds = new Set<string>();
-  for (const pair of speechPairs) {
-    if (pair.audioId) audioIds.add(pair.audioId);
+  for (const entry of assetManifest.entries) {
+    if (entry.kind === 'audio') audioIds.add(entry.ref);
   }
   const audioById = new Map<string, AudioFileRecord>();
   for (const audioId of audioIds) {
@@ -271,14 +280,14 @@ export async function createVideoTimelineDeps(input: {
     if (ms !== null) audioDurationMsByAudioId.set(audioId, ms);
   });
 
-  // Media: all generated media for this stage, keyed by media ref (`gen_vid_…` /
-  // `gen_img_…` — the stored `stageId:` prefix stripped), NOT the slide element
-  // id that `play_video` actions target.
-  const mediaRecords = await db.mediaFiles.where('stageId').equals(stage.id).toArray();
+  // Media: the records of every media ref the manifest names, keyed by that
+  // ref (`gen_vid_…` / allocated id -- the stored `stageId:` prefix stripped),
+  // NOT the slide element id that `play_video` actions target.
   const mediaByElementId = new Map<string, MediaFileRecord>();
-  for (const record of mediaRecords) {
-    const elementId = record.id.includes(':') ? record.id.split(':').slice(1).join(':') : record.id;
-    mediaByElementId.set(elementId, record);
+  for (const entry of assetManifest.entries) {
+    if (entry.kind === 'audio') continue;
+    const record = await db.mediaFiles.get(mediaFileKey(stage.id, entry.ref)).catch(() => undefined);
+    if (record) mediaByElementId.set(entry.ref, record);
   }
 
   // Bridge slide element `.id` → media ref, so a `play_video`/media lookup by the
