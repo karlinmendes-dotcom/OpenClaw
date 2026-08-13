@@ -3,11 +3,10 @@ import type { ManifestAction } from './classroom-zip-types';
 import { db } from '@/lib/utils/database';
 import type { AudioFileRecord, MediaFileRecord } from '@/lib/utils/database';
 import type { Scene } from '@/lib/types/stage';
-import { isConcreteMediaAddress } from '@/lib/media/resolve-media-ref';
 import { resolveAudioBlob } from '@/lib/media/resolve-audio-bytes';
 import { fetchMediaUrl } from '@/lib/media/fetch-media-url';
 import { mapWithConcurrency } from '@/lib/media/convert-legacy-asset-refs';
-import { withAssetUrl } from '@/lib/media/use-asset-url';
+import { mediaRefFromRecordId, resolveStoredBytes } from '@/lib/media/resolve-stored-bytes';
 
 // ─── Export: Collect Media ─────────────────────────────────────
 
@@ -53,23 +52,21 @@ export async function collectAudioFiles(scenes: Scene[]): Promise<CollectedAudio
  * compatibility write then fails, the task records
  * `MEDIA_COMPATIBILITY_STORE_LAGGED` and the document deliberately keeps the
  * same reference. Rendering and the other export paths resolve the pool, so the
- * ZIP must too — otherwise it ships media the classroom no longer shows.
+ * ZIP must too -- otherwise it ships media the classroom no longer shows. The
+ * ZIP predates the response validation the other export paths added, so it
+ * keeps its historical lax fetch policy.
  */
 async function pooledBytesForRef(ref: string): Promise<Blob | null> {
-  if (isConcreteMediaAddress(ref)) return null;
-  try {
-    return await withAssetUrl(ref, async (url) => (url ? fetch(url).then((r) => r.blob()) : null));
-  } catch {
-    // The compatibility row remains the fallback when pool access fails.
-    return null;
-  }
+  return resolveStoredBytes(ref, {
+    fetchPolicy: { requireOk: false, requireNonEmpty: false },
+  });
 }
 
 export async function collectMediaFiles(stageId: string): Promise<CollectedMedia[]> {
   const records = await db.mediaFiles.where('stageId').equals(stageId).toArray();
   const collected: CollectedMedia[] = [];
   for (const record of records) {
-    const elementId = record.id.includes(':') ? record.id.split(':').slice(1).join(':') : record.id;
+    const elementId = mediaRefFromRecordId(record.id);
     const ext = record.mimeType?.split('/')[1] || 'jpg';
     const pooled = await pooledBytesForRef(elementId);
     collected.push({
