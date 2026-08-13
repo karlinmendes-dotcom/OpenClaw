@@ -43,9 +43,7 @@ export async function collectAudioFiles(
     if (!blob) continue;
     const record = await db.audioFiles.get(audioId);
     const ext = record?.format || 'mp3';
-    const resolved = (
-      record ? { ...record, blob } : { id: audioId, blob }
-    ) as AudioFileRecord;
+    const resolved = (record ? { ...record, blob } : { id: audioId, blob }) as AudioFileRecord;
     collected.push({ zipPath: `audio/${audioId}.${ext}`, record: resolved });
   }
   return collected;

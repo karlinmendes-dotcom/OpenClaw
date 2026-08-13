@@ -91,7 +91,12 @@ export interface EnumerateAssetManifestOptions {
   readonly metadata?: (ref: string, kind: AssetKind) => AssetManifestMetadata | undefined;
 }
 
-type SlideMediaSlotKind = 'background-image' | 'image-src' | 'video-src' | 'video-media-ref' | 'video-poster';
+type SlideMediaSlotKind =
+  | 'background-image'
+  | 'image-src'
+  | 'video-src'
+  | 'video-media-ref'
+  | 'video-poster';
 
 interface SlideMediaSlot {
   readonly kind: SlideMediaSlotKind;

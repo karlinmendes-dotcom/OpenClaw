@@ -144,10 +144,13 @@ describe('enumerateAssetManifest — orphan exclusion and dedup', () => {
   it('keeps one entry per distinct ref, with the kind of its first occurrence', () => {
     const document = documentWith(
       [
-        slideScene('scene-1', slideWith([imageElement('i1', 'ast_shared')], {
-          type: 'image',
-          image: { src: 'ast_shared', size: 'cover' },
-        })),
+        slideScene(
+          'scene-1',
+          slideWith([imageElement('i1', 'ast_shared')], {
+            type: 'image',
+            image: { src: 'ast_shared', size: 'cover' },
+          }),
+        ),
         slideScene('scene-2', slideWith([imageElement('i2', 'ast_shared')])),
       ],
       { whiteboard: [slideWith([imageElement('i3', 'ast_shared')])] },
@@ -180,9 +183,7 @@ describe('enumerateAssetManifest — reference counts', () => {
     const document = documentWith([
       slideScene(
         'scene-1',
-        slideWith([
-          videoElement('vid-1', { src: 'ast_v', mediaRef: 'ast_v', poster: 'ast_p' }),
-        ]),
+        slideWith([videoElement('vid-1', { src: 'ast_v', mediaRef: 'ast_v', poster: 'ast_p' })]),
       ),
     ]);
 
@@ -242,7 +243,9 @@ describe('enumerateAssetManifest — metadata', () => {
   });
 
   it('leaves entries metadata-free when no lookup is supplied', () => {
-    const document = documentWith([slideScene('scene-1', slideWith([imageElement('i1', 'ast_img')]))]);
+    const document = documentWith([
+      slideScene('scene-1', slideWith([imageElement('i1', 'ast_img')])),
+    ]);
 
     expect(enumerateAssetManifest(document).entries).toEqual([{ ref: 'ast_img', kind: 'image' }]);
   });
