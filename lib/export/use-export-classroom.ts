@@ -21,8 +21,9 @@ import {
   actionsToManifest,
   collectLegacyAudioForExport,
 } from './classroom-zip-utils';
-import type { SpeechAction } from '@/lib/types/action';
+import type { SceneContent } from '@/lib/types/stage';
 import { createLogger } from '@/lib/logger';
+import { buildStageAssetManifest } from '@/lib/media/asset-manifest';
 import {
   inlineHtmlAssets,
   createAssetFetcher,
@@ -30,7 +31,6 @@ import {
   type InlineReport,
 } from './inline-assets';
 import { createProxiedFetch } from './proxied-fetch';
-import type { SceneContent } from '@/lib/types/stage';
 import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/document-persistence';
 import { accessDocument } from '@/lib/document-store';
 
@@ -71,19 +71,26 @@ export function useExportClassroom() {
       // the in-memory stage already carries any lazily migrated voice fields).
       const agentConfigs = stage.generatedAgentConfigs ?? [];
 
-      // 3. Collect audio files
-      const audioFiles = await collectAudioFiles(scenes);
+      // 3. Enumerate the asset manifest: exactly the references the document
+      // holds, with row metadata attached. Both collectors below take their
+      // reference sets from it, so an orphan Dexie row no longer rides along.
+      const assetManifest = await buildStageAssetManifest(stage, scenes, stage.id);
+      const audioEntries = assetManifest.entries.filter((entry) => entry.kind === 'audio');
+      const mediaEntries = assetManifest.entries.filter((entry) => entry.kind !== 'audio');
 
-      // 4. Collect media files (generated images/videos)
-      const mediaFiles = await collectMediaFiles(stage.id);
+      // 4. Collect audio files
+      const audioFiles = await collectAudioFiles(audioEntries);
 
-      // 5. Build audioId → zipPath mapping for manifest
+      // 5. Collect media files (generated images/videos)
+      const mediaFiles = await collectMediaFiles(stage.id, mediaEntries);
+
+      // 6. Build audioId → zipPath mapping for manifest
       const audioIdToPath = new Map<string, string>();
       for (const af of audioFiles) {
         audioIdToPath.set(af.record.id, af.zipPath);
       }
 
-      // 5b. Fetch legacy audio URLs that no local row backs. An unconverted
+      // 7. Fetch legacy audio URLs that no local row backs. An unconverted
       // document can carry narration only as an audioUrl; the field itself
       // never enters the manifest, so its bytes must.
       const { audioUrlToPath, blobs: legacyAudioBlobs } = await collectLegacyAudioForExport(
@@ -91,7 +98,7 @@ export function useExportClassroom() {
         audioIdToPath,
       );
 
-      // 6. Build manifest
+      // 8. Build manifest
       const manifestStage: ManifestStage = {
         name: latestName,
         description: stage.description,
@@ -144,7 +151,9 @@ export function useExportClassroom() {
         }),
       );
 
-      // 7. Build mediaIndex
+      // 9. Build mediaIndex -- the serialized view of the asset manifest:
+      // every entry below corresponds to a manifest reference the collectors
+      // resolved (or, for `missing`, one they could not).
       const mediaIndex: Record<string, MediaIndexEntry> = {};
 
       for (const af of audioFiles) {
@@ -167,20 +176,16 @@ export function useExportClassroom() {
         };
       }
 
-      // Check for missing audio references
-      for (const scene of scenes) {
-        for (const action of scene.actions ?? []) {
-          if (action.type === 'speech') {
-            const audioId = (action as SpeechAction).audioId;
-            if (audioId && !audioIdToPath.has(audioId)) {
-              const missingPath = `audio/${audioId}.mp3`;
-              mediaIndex[missingPath] = { type: 'audio', missing: true };
-            }
-          }
+      // Referenced audio whose bytes resolved nowhere is reported as missing
+      // rather than silently dropped from the archive's index.
+      for (const entry of audioEntries) {
+        if (!audioIdToPath.has(entry.ref)) {
+          const missingPath = `audio/${entry.ref}.mp3`;
+          mediaIndex[missingPath] = { type: 'audio', missing: true };
         }
       }
 
-      // 8. Assemble manifest
+      // 10. Assemble manifest
       const manifest: ClassroomManifest = {
         formatVersion: CLASSROOM_ZIP_FORMAT_VERSION,
         exportedAt: new Date().toISOString(),
@@ -193,7 +198,7 @@ export function useExportClassroom() {
 
       zip.file('manifest.json', JSON.stringify(manifest, null, 2));
 
-      // 9. Add media blobs to ZIP
+      // 11. Add media blobs to ZIP
       for (const af of audioFiles) {
         zip.file(af.zipPath, af.record.blob);
       }
@@ -207,7 +212,7 @@ export function useExportClassroom() {
         }
       }
 
-      // 10. Generate and download
+      // 12. Generate and download
       const zipBlob = await zip.generateAsync({ type: 'blob' });
       const safeName = latestName.replace(/[\\/:*?"<>|]/g, '_') || 'classroom';
       saveAs(zipBlob, `${safeName}${CLASSROOM_ZIP_EXTENSION}`);
