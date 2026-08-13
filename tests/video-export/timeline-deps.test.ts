@@ -10,13 +10,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * user reported as "视频元素丢失"). These tests mock Dexie (no Dexie-in-node
  * harness, per the repo pattern) and run the real factory.
  */
-const mediaToArray = vi.fn();
+const mediaRows = new Map<string, MediaFileRecord>();
+const mediaGet = vi.fn((id: string) => Promise.resolve(mediaRows.get(id)));
 const audioGet = vi.fn((..._args: unknown[]) => Promise.resolve(undefined));
 vi.mock('@/lib/utils/database', () => ({
+  mediaFileKey: (stageId: string, ref: string) => `${stageId}:${ref}`,
   db: {
     audioFiles: { get: (...args: unknown[]) => audioGet(...args) },
     mediaFiles: {
-      where: () => ({ equals: () => ({ toArray: () => mediaToArray() }) }),
+      get: (...args: [string]) => mediaGet(...args),
     },
   },
 }));
@@ -109,8 +111,14 @@ function slideSceneWithId(
 
 const spotlight = (elementId: string) => ({ type: 'spotlight', elementId });
 
+/** Seed the mocked media table; rows are keyed by their compound id. */
+function seedMedia(...records: MediaFileRecord[]) {
+  for (const record of records) mediaRows.set(record.id, record);
+}
+
 beforeEach(() => {
-  mediaToArray.mockReset();
+  mediaRows.clear();
+  mediaGet.mockClear();
   audioGet.mockReset().mockImplementation(() => Promise.resolve(undefined));
   measureCalls.length = 0;
   fetchMediaUrlMock.mockReset();
@@ -138,7 +146,6 @@ function fakeAudioElement(durationSec: number) {
 describe('createVideoTimelineDeps — legacy URL audio fallback', () => {
   it('ingests a dangling pair through its URL and surfaces a present, probed narration asset', async () => {
     const legacyUrl = 'https://server.example.com/audio/legacy.mp3';
-    mediaToArray.mockResolvedValue([]);
     fetchMediaUrlMock.mockResolvedValue(
       new Response(new Blob(['narration'], { type: 'audio/mpeg' }), { status: 200 }),
     );
@@ -170,7 +177,6 @@ describe('createVideoTimelineDeps — legacy URL audio fallback', () => {
 
   it('keeps a clip missing when the legacy URL will not fetch', async () => {
     const legacyUrl = 'https://server.example.com/audio/gone.mp3';
-    mediaToArray.mockResolvedValue([]);
     fetchMediaUrlMock.mockResolvedValue(new Response(null, { status: 404 }));
 
     const action = { id: 'a1', type: 'speech', text: 'Hello', audioUrl: legacyUrl };
@@ -184,7 +190,7 @@ describe('createVideoTimelineDeps — legacy URL audio fallback', () => {
 
 describe('createVideoTimelineDeps — media ref bridge', () => {
   it('resolves a play_video element id to its media record via mediaRef', async () => {
-    mediaToArray.mockResolvedValue([videoRecord()]);
+    seedMedia(videoRecord());
     const scene = slideScene({ id: ELEMENT_ID, type: 'video', mediaRef: MEDIA_REF });
 
     const deps = await createVideoTimelineDeps({ stage: { id: STAGE_ID }, scenes: [scene] });
@@ -197,7 +203,7 @@ describe('createVideoTimelineDeps — media ref bridge', () => {
   });
 
   it('bridges a legacy placeholder `src` (gen_vid_…) when no explicit mediaRef', async () => {
-    mediaToArray.mockResolvedValue([videoRecord()]);
+    seedMedia(videoRecord());
     const scene = slideScene({ id: ELEMENT_ID, type: 'video', src: MEDIA_REF });
 
     const deps = await createVideoTimelineDeps({ stage: { id: STAGE_ID }, scenes: [scene] });
@@ -205,7 +211,7 @@ describe('createVideoTimelineDeps — media ref bridge', () => {
   });
 
   it('returns null for an element with no generated media', async () => {
-    mediaToArray.mockResolvedValue([videoRecord()]);
+    seedMedia(videoRecord());
     const scene = slideScene({ id: 'plain_text', type: 'text' });
 
     const deps = await createVideoTimelineDeps({ stage: { id: STAGE_ID }, scenes: [scene] });
@@ -213,7 +219,6 @@ describe('createVideoTimelineDeps — media ref bridge', () => {
   });
 
   it('plans a concrete src instead of a stale opaque mediaRef', async () => {
-    mediaToArray.mockResolvedValue([]);
     const concreteSrc = 'https://cdn.example/direct.mp4';
     const element = {
       id: ELEMENT_ID,
@@ -244,7 +249,7 @@ describe('createVideoTimelineDeps — media ref bridge', () => {
     const SHARED_ID = 'video_001';
     const REF_A = 'gen_vid_aaa';
     const REF_B = 'gen_vid_bbb';
-    mediaToArray.mockResolvedValue([videoRecordFor(REF_A), videoRecordFor(REF_B)]);
+    seedMedia(videoRecordFor(REF_A), videoRecordFor(REF_B));
 
     const play = (elementId: string) => ({ type: 'play_video', elementId });
     const sceneA = slideSceneWithId('scene-a', { id: SHARED_ID, type: 'video', mediaRef: REF_A }, [
@@ -266,7 +271,6 @@ describe('createVideoTimelineDeps — media ref bridge', () => {
 
 describe('createVideoTimelineDeps — geometry probe', () => {
   it('pre-measures the content box of spotlight/laser/video targets and serves it', async () => {
-    mediaToArray.mockResolvedValue([]);
     const scene = slideScene({ id: 'text_1', type: 'text' }, [spotlight('text_1')]);
 
     const deps = await createVideoTimelineDeps({ stage: { id: STAGE_ID }, scenes: [scene] });
@@ -284,7 +288,6 @@ describe('createVideoTimelineDeps — geometry probe', () => {
   });
 
   it('does not render a scene with no effect/video targets', async () => {
-    mediaToArray.mockResolvedValue([]);
     const scene = slideScene({ id: 'text_1', type: 'text' }, []);
 
     const deps = await createVideoTimelineDeps({ stage: { id: STAGE_ID }, scenes: [scene] });

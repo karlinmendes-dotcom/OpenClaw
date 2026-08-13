@@ -1,12 +1,13 @@
 import type { Action, DiscussionAction, SpeechAction } from '@/lib/types/action';
 import type { ManifestAction } from './classroom-zip-types';
-import { db } from '@/lib/utils/database';
+import { db, mediaFileKey } from '@/lib/utils/database';
+import type { AssetManifestEntry } from '@openmaic/dsl';
 import type { AudioFileRecord, MediaFileRecord } from '@/lib/utils/database';
 import type { Scene } from '@/lib/types/stage';
 import { resolveAudioBlob } from '@/lib/media/resolve-audio-bytes';
 import { fetchMediaUrl } from '@/lib/media/fetch-media-url';
 import { mapWithConcurrency } from '@/lib/media/convert-legacy-asset-refs';
-import { mediaRefFromRecordId, resolveStoredBytes } from '@/lib/media/resolve-stored-bytes';
+import { resolveStoredBytes } from '@/lib/media/resolve-stored-bytes';
 
 // ─── Export: Collect Media ─────────────────────────────────────
 
@@ -21,59 +22,78 @@ export interface CollectedMedia {
   elementId: string;
 }
 
-export async function collectAudioFiles(scenes: Scene[]): Promise<CollectedAudio[]> {
-  const audioIds = new Set<string>();
-  for (const scene of scenes) {
-    for (const action of scene.actions ?? []) {
-      if (action.type === 'speech' && (action as SpeechAction).audioId) {
-        audioIds.add((action as SpeechAction).audioId!);
-      }
-    }
-  }
+/**
+ * Collect the bytes of every audio entry in the asset manifest. The manifest
+ * already names exactly the refs the document's speech actions hold, so no
+ * table scan runs here and an orphan audio row cannot ride into the archive.
+ * Bytes come only from the shared resolver (pool-first, with the
+ * compatibility-row fallback inside it); the row read here supplies the
+ * archive's format/duration/voice metadata.
+ */
+export async function collectAudioFiles(
+  entries: readonly AssetManifestEntry[],
+): Promise<CollectedAudio[]> {
   const collected: CollectedAudio[] = [];
-  for (const audioId of audioIds) {
-    const record = await db.audioFiles.get(audioId);
-    // The pool answers first: after a stable-id regeneration whose mirror write
-    // failed, the row holds the superseded narration.
+  for (const entry of entries) {
+    const audioId = entry.ref;
+    // The pool answers first: after a stable-id regeneration whose mirror
+    // write failed, the row holds the superseded narration. A ref whose bytes
+    // resolve nowhere ships nothing; the caller marks it missing.
     const blob = await resolveAudioBlob(audioId);
-    if (record || blob) {
-      const ext = record?.format || 'mp3';
-      const resolved = (
-        record ? { ...record, ...(blob ? { blob } : {}) } : { id: audioId, blob: blob! }
-      ) as AudioFileRecord;
-      collected.push({ zipPath: `audio/${audioId}.${ext}`, record: resolved });
-    }
+    if (!blob) continue;
+    const record = await db.audioFiles.get(audioId);
+    const ext = record?.format || 'mp3';
+    const resolved = (record ? { ...record, blob } : { id: audioId, blob }) as AudioFileRecord;
+    collected.push({ zipPath: `audio/${audioId}.${ext}`, record: resolved });
   }
   return collected;
 }
 
 /**
- * A same-id replacement commits the new bytes to the pool first; if the
- * compatibility write then fails, the task records
- * `MEDIA_COMPATIBILITY_STORE_LAGGED` and the document deliberately keeps the
- * same reference. Rendering and the other export paths resolve the pool, so the
- * ZIP must too -- otherwise it ships media the classroom no longer shows. The
- * ZIP predates the response validation the other export paths added, so it
- * keeps its historical lax fetch policy.
+ * Collect the bytes of every media entry (image/video/poster/background) in
+ * the asset manifest. Only referenced assets are archived: the pre-manifest
+ * implementation scanned the whole `mediaFiles` table for the stage, which
+ * swept rows no document element still references into the ZIP.
+ *
+ * Bytes come only from the shared resolver, pool-first with the supplied
+ * compatibility row as its legacy fallback level -- so a same-id replacement
+ * whose mirror write lagged (MEDIA_COMPATIBILITY_STORE_LAGGED) ships what the
+ * classroom renders, and a referenced asset whose bytes exist only in the
+ * pool is collected with a synthesized record. A failed row (error set, empty
+ * placeholder blob) yields no bytes and ships no empty file. The ZIP predates
+ * the response validation the other export paths added, so it keeps its
+ * historical lax fetch policy.
  */
-async function pooledBytesForRef(ref: string): Promise<Blob | null> {
-  return resolveStoredBytes(ref, {
-    fetchPolicy: { requireOk: false, requireNonEmpty: false },
-  });
-}
-
-export async function collectMediaFiles(stageId: string): Promise<CollectedMedia[]> {
-  const records = await db.mediaFiles.where('stageId').equals(stageId).toArray();
+export async function collectMediaFiles(
+  stageId: string,
+  entries: readonly AssetManifestEntry[],
+): Promise<CollectedMedia[]> {
   const collected: CollectedMedia[] = [];
-  for (const record of records) {
-    const elementId = mediaRefFromRecordId(record.id);
-    const ext = record.mimeType?.split('/')[1] || 'jpg';
-    const pooled = await pooledBytesForRef(elementId);
-    collected.push({
-      zipPath: `media/${elementId}.${ext}`,
-      record: pooled ? { ...record, blob: pooled } : record,
-      elementId,
+  for (const entry of entries) {
+    const ref = entry.ref;
+    const record = await db.mediaFiles.get(mediaFileKey(stageId, ref)).catch(() => undefined);
+    const blob = await resolveStoredBytes(ref, {
+      record,
+      fetchPolicy: { requireOk: false, requireNonEmpty: false },
     });
+    // Referenced but with bytes nowhere (pending generation, pruned, failed):
+    // the archive simply lacks the file, as it did when no row existed.
+    if (!blob) continue;
+    const effective: MediaFileRecord = record
+      ? { ...record, blob }
+      : {
+          id: mediaFileKey(stageId, ref),
+          stageId,
+          type: blob.type.startsWith('video/') ? 'video' : 'image',
+          blob,
+          mimeType: blob.type,
+          size: blob.size,
+          prompt: '',
+          params: '',
+          createdAt: 0,
+        };
+    const ext = effective.mimeType?.split('/')[1] || 'jpg';
+    collected.push({ zipPath: `media/${ref}.${ext}`, record: effective, elementId: ref });
   }
   return collected;
 }
