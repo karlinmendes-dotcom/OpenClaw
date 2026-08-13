@@ -19,6 +19,15 @@ export {
 } from './mime';
 export { documentArtifactToParsedPdfContent, parsedPdfToDocumentArtifact } from './pdf-compat';
 export {
+  DEFAULT_DOCUMENT_TRANSFORMS,
+  DocumentTransformRegistry,
+  createDefaultDocumentTransformRegistry,
+  normalizeDocumentText,
+  normalizeDocumentTransform,
+  removeDocumentNoiseTransform,
+  transformDocument,
+} from './transforms';
+export {
   MAX_DOCUMENT_BUNDLE_FILES,
   MAX_DOCUMENT_BUNDLE_TOTAL_SIZE_BYTES,
   allocateDocumentTextBudgets,
@@ -44,6 +53,8 @@ export type {
   DocumentExtractorInput,
   DocumentExtractorProvider,
   DocumentExtractorProviderId,
+  DocumentTransformRecord,
+  DocumentTransformStatus,
   ExtractionArtifact,
   ExtractionError,
   ExtractionJob,
@@ -56,3 +67,13 @@ export type {
   MediaKeyframe,
   MediaTranscriptSegment,
 } from './types';
+export type {
+  DocumentTransform,
+  DocumentTransformCapabilities,
+  DocumentTransformContext,
+  DocumentTransformMetrics,
+  DocumentTransformOutput,
+  DocumentTransformPipelineOptions,
+  DocumentTransformPurpose,
+  DocumentTransformResult,
+} from './transforms';

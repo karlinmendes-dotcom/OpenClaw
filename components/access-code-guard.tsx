@@ -3,6 +3,7 @@
 import { useEffect, useState, ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { AccessCodeModal } from '@/components/access-code-modal';
+import { useSettingsStore } from '@/lib/store/settings';
 
 /** Public marketing surfaces should never be blocked by the access-code gate. */
 function isAccessCodeExempt(pathname: string | null): boolean {
@@ -59,7 +60,16 @@ export function AccessCodeGuard({ children }: { children: ReactNode }) {
       {needsAuth && (
         <AccessCodeModal
           open={true}
-          onSuccess={() => setStatus((s) => ({ ...s, authenticated: true }))}
+          onSuccess={() => {
+            setStatus((s) => ({ ...s, authenticated: true }));
+            // ServerProvidersInit runs on mount, which on an ACCESS_CODE-gated
+            // deployment is before any access cookie exists: the middleware
+            // answers 401 and the store silently keeps its blank defaults.
+            // Nothing re-fetches afterwards, so every server-configured
+            // provider reads as unconfigured until a manual reload. Re-fetch
+            // now that the request will be authorized.
+            void useSettingsStore.getState().fetchServerProviders();
+          }}
         />
       )}
       {children}

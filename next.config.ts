@@ -17,6 +17,7 @@ const nextConfig: NextConfig = {
     '@earendil-works/pi-ai',
     '@earendil-works/pi-agent-core',
     'firebase-admin',
+    '@openmaic/generation',
   ],
   experimental: {
     proxyClientMaxBodySize: '200mb',

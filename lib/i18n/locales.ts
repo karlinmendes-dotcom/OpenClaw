@@ -23,4 +23,7 @@ export const supportedLocales = [
   { code: 'pt-BR', label: 'Português (Brasil)', shortLabel: 'BR' },
   { code: 'ko-KR', label: '한국어', shortLabel: 'KO' },
   { code: 'es-ES', label: 'Español', shortLabel: 'ES' },
+  { code: 'es-MX', label: 'Español (México)', shortLabel: 'MX' },
+  { code: 'fr-FR', label: 'Français', shortLabel: 'FR' },
+  { code: 'vi-VN', label: 'Tiếng Việt', shortLabel: 'VI' },
 ] as const satisfies readonly LocaleEntry[];

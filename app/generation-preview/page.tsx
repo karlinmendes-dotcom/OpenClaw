@@ -10,7 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { OutlinesEditor } from '@/components/generation/outlines-editor';
 import { BrandDnaPanel } from '@/components/generation/brand-dna-panel';
 import { cn } from '@/lib/utils';
-import { ensureOrientationIntro } from '@/lib/generation/orientation-intro';
+import { ensureOrientationIntro } from '@openmaic/generation';
 import type { BrandProfile } from '@/lib/types/brand';
 import { formatBrandProfileForPrompt } from '@/lib/types/brand';
 import { appendOccEvent } from '@/lib/mpe/occ';
@@ -27,7 +27,7 @@ import {
   fetchSceneContent,
   generateAndStoreTTS,
 } from '@/lib/hooks/use-scene-generator';
-import { isAbortError } from '@/lib/generation/generation-retry';
+import { isAbortError } from '@openmaic/generation';
 import {
   DEMO_FULL_SCENE_COUNT,
   getDemoUnlockedOutlines,
@@ -51,7 +51,7 @@ import {
 } from '@/lib/document/bundle';
 import { buildVideoManifestFromOutlines } from '@/lib/media/video-manifest';
 import { nanoid } from 'nanoid';
-import type { Stage } from '@/lib/types/stage';
+import type { GeneratedAgentConfig, Stage } from '@/lib/types/stage';
 import type {
   SceneOutline,
   PdfImage,
@@ -655,6 +655,7 @@ function GenerationPreviewContent() {
               apiKey: wsConfig?.apiKey || undefined,
               baseUrl: wsProviderId === 'searxng' ? undefined : wsConfig?.baseUrl || undefined,
               baiduSubSources: wsProviderId === 'baidu' ? wsSettings.baiduSubSources : undefined,
+              claudeModelId: wsProviderId === 'claude' ? wsConfig?.modelId || undefined : undefined,
             }),
           ),
           signal,
@@ -1068,8 +1069,12 @@ function GenerationPreviewContent() {
           priority: index + 1,
         }));
 
-        const { saveGeneratedAgents } = await import('@/lib/orchestration/registry/store');
-        const savedIds = await saveGeneratedAgents(stage.id, mpeAgents);
+        // Embed the roster on the stage — it persists with the stage document
+        // via saveToStorage below — and mirror it into the in-memory registry.
+        stage.generatedAgentConfigs = mpeAgents as GeneratedAgentConfig[];
+        const { applyGeneratedAgentsToRegistry } =
+          await import('@/lib/orchestration/registry/store');
+        const savedIds = applyGeneratedAgentsToRegistry(stage.id, mpeAgents as GeneratedAgentConfig[]);
         settings.setSelectedAgentIds(savedIds);
         settings.setAgentSelectionIsUserSet(false);
         stage.agentIds = savedIds;
@@ -1178,11 +1183,17 @@ function GenerationPreviewContent() {
           const agentData = await agentResp.json();
           if (!agentData.success) throw new Error(agentData.error || 'Agent generation failed');
 
-          // Save to IndexedDB and registry. The agent-profile LLM has already
-          // bound each agent's voice (from availableVoices); the fallback for an
-          // invalid/unavailable voice is applied later at the live TTS call.
-          const { saveGeneratedAgents } = await import('@/lib/orchestration/registry/store');
-          const savedIds = await saveGeneratedAgents(stage.id, agentData.agents);
+          // Embed the roster (including its voice binding) on the stage — it
+          // persists with the stage document via saveToStorage below — and
+          // mirror it into the in-memory registry. The agent-profile LLM has
+          // already bound each agent's voice (from availableVoices); the
+          // fallback for an invalid/unavailable voice is applied later at the
+          // live TTS call.
+          const generatedConfigs = agentData.agents as GeneratedAgentConfig[];
+          stage.generatedAgentConfigs = generatedConfigs;
+          const { applyGeneratedAgentsToRegistry } =
+            await import('@/lib/orchestration/registry/store');
+          const savedIds = applyGeneratedAgentsToRegistry(stage.id, generatedConfigs);
           settings.setSelectedAgentIds(savedIds);
           // Stage-derived, not a user choice — must not carry across classrooms.
           settings.setAgentSelectionIsUserSet(false);

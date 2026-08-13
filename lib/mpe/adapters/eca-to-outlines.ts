@@ -14,7 +14,7 @@
 
 import type { SceneOutline } from '@/lib/types/generation';
 import type { MpeEca, MpeLayer, MpeSceneIntent } from '@/lib/mpe/types';
-import { ensureOrientationIntro } from '@/lib/generation/orientation-intro';
+import { ensureOrientationIntro } from '@openmaic/generation';
 
 /** Orden canónico de capas MPE al materializar escenas. */
 const LAYER_ORDER: MpeLayer[] = ['panoramica', 'conceptual', 'focal', 'integrativa'];

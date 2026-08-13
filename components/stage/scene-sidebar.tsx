@@ -22,10 +22,7 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import type { SceneType, SlideContent, InteractiveContent } from '@/lib/types/stage';
 import { PENDING_SCENE_ID } from '@/lib/store/stage';
 import { getDemoLockedOutlines, isDemoMode } from '@/lib/config/feature-flags';
-import {
-  isOrientationIntroOutline,
-  sceneDisplayIndex,
-} from '@/lib/generation/orientation-intro';
+import { isOrientationIntroOutline, sceneDisplayIndex } from '@openmaic/generation';
 
 interface SceneSidebarProps {
   readonly collapsed: boolean;
@@ -229,6 +226,7 @@ export function SceneSidebar({
                     {isSlide && slideContent ? (
                       <SlideThumbnail
                         slide={slideContent.canvas}
+                        sceneId={scene.id}
                         viewportSize={viewportSize}
                         viewportRatio={viewportRatio}
                         size={Math.max(100, sidebarWidth - 28)}

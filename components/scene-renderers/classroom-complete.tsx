@@ -7,9 +7,17 @@ import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useStageStore } from '@/lib/store';
 import type { Scene, SceneType } from '@/lib/types/stage';
-import { summarizeScenes } from '@/lib/classroom/complete-summary';
-import { readAnswersForSummary } from '@/lib/quiz/persistence';
+import {
+  completeSummaryForScenes,
+  pendingCompleteSummary,
+  readSceneQuizAnswers,
+  summarizeScenes,
+} from '@/lib/classroom/complete-summary';
+import { loadQuizAttemptState } from '@/lib/quiz/runtime';
 import { useMediaStageId } from '@/lib/contexts/media-stage-context';
+import { createLogger } from '@/lib/logger';
+
+const log = createLogger('ClassroomComplete');
 
 const SCENE_TYPE_ICONS: Record<SceneType, typeof FileText> = {
   slide: FileText,
@@ -310,10 +318,29 @@ export function ClassroomCompletePage({ scenes, title }: ClassroomCompletePagePr
   const { t, locale } = useI18n();
   const prefersReducedMotion = useReducedMotion();
 
-  // Computed once on mount: re-grading on every render would be wasteful and
-  // the underlying localStorage values only change when the user revisits a
-  // quiz scene (which unmounts this page).
-  const summary = useMemo(() => summarizeScenes(scenes, readAnswersForSummary), [scenes]);
+  const [resolvedSummary, setResolvedSummary] = useState(() => ({
+    scenes,
+    summary: pendingCompleteSummary(scenes),
+  }));
+  const summary = completeSummaryForScenes(scenes, resolvedSummary);
+
+  useEffect(() => {
+    let cancelled = false;
+    void summarizeScenes(scenes, async (sceneId) => {
+      const scene = scenes.find((candidate) => candidate.id === sceneId);
+      try {
+        return await readSceneQuizAnswers(scene, loadQuizAttemptState);
+      } catch (error) {
+        log.warn(`Failed to load quiz summary for scene ${sceneId}:`, error);
+        return undefined;
+      }
+    }).then((next) => {
+      if (!cancelled) setResolvedSummary({ scenes, summary: next });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [scenes]);
 
   const dateLabel = useMemo(() => {
     try {
@@ -501,33 +528,46 @@ export function ClassroomCompletePageConnected() {
   const stage = useStageStore((s) => s.stage);
   const scenes = useStageStore((s) => s.scenes);
   const classroomId = useMediaStageId();
-  const summary = useMemo(() => summarizeScenes(scenes, readAnswersForSummary), [scenes]);
 
   useEffect(() => {
     if (!classroomId) return;
-    const quiz = summary.quiz
-      ? {
-          attempted: summary.quiz.total,
-          correct: summary.quiz.correct,
-          averageScore: summary.quiz.pct,
-        }
-      : undefined;
-    void import('@/lib/analytics/client-sync')
-      .then((m) => {
-        m.enqueueAnalyticsSync({
-          classroomId,
-          quiz,
-          progress: {
-            progress: 100,
-            scenesCompleted: scenes.length,
-            scenesTotal: scenes.length,
-            status: 'completed',
-          },
-        });
-        return m.flushAnalyticsSync();
-      })
-      .catch(() => undefined);
-  }, [classroomId, scenes.length, summary.quiz]);
+    let cancelled = false;
+    void summarizeScenes(scenes, async (sceneId) => {
+      const scene = scenes.find((candidate) => candidate.id === sceneId);
+      try {
+        return await readSceneQuizAnswers(scene, loadQuizAttemptState);
+      } catch {
+        return undefined;
+      }
+    }).then((summary) => {
+      if (cancelled) return;
+      const quiz = summary.quiz
+        ? {
+            attempted: summary.quiz.total,
+            correct: summary.quiz.correct,
+            averageScore: summary.quiz.pct,
+          }
+        : undefined;
+      void import('@/lib/analytics/client-sync')
+        .then((m) => {
+          m.enqueueAnalyticsSync({
+            classroomId,
+            quiz,
+            progress: {
+              progress: 100,
+              scenesCompleted: scenes.length,
+              scenesTotal: scenes.length,
+              status: 'completed',
+            },
+          });
+          return m.flushAnalyticsSync();
+        })
+        .catch(() => undefined);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [classroomId, scenes]);
 
   return <ClassroomCompletePage scenes={scenes} title={stage?.name ?? ''} />;
 }

@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  applyOutlineFallbacks,
-  normalizeOutlineSceneType,
-} from '@/lib/generation/outline-generator';
+import { applyOutlineFallbacks, normalizeOutlineSceneType } from '@openmaic/generation';
 import type { SceneOutline } from '@/lib/types/generation';
 
 function baseOutline(overrides: Partial<SceneOutline>): SceneOutline {

@@ -1,12 +1,23 @@
 /**
  * User Profile Store
- * Persists avatar, nickname & learning context to localStorage.
- * When Firebase is enabled, learningContext is also synced to Firestore via API.
+ *
+ * Persists avatar, nickname & learning context through the `@openmaic/storage`
+ * KVStore in the `account` scope: this is the learner's own identity, exactly
+ * the data a server-backed deployment is expected to carry across their devices.
  */
 
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { LEARNING_CONTEXT_MAX_CHARS, NICKNAME_MAX_CHARS } from '@/lib/firebase/types';
+
+import { createKVPersistStorage, purgeLegacyPersistKey } from '@/lib/store/kv-persist';
+
+/**
+ * Bound after the store exists; see `onWriteRefused` for why it is not inlined.
+ * The explicit annotation is what breaks the type cycle — inferring this from
+ * the store would put the store back in its own definition.
+ */
+const recovery: { rehydrate?: () => void | Promise<void> } = {};
 
 /** Predefined avatar options */
 export const AVATAR_OPTIONS = [
@@ -71,6 +82,14 @@ export const useUserProfileStore = create<UserProfileState>()(
           bio: typeof p.bio === 'string' ? p.bio : learningContext.slice(0, 200),
         };
       },
+      storage: createKVPersistStorage<UserProfileState>('account', {
+        // One recovery attempt when a write is refused because hydration never
+        // succeeded — the backend may have come back since. Routed through a
+        // variable assigned below rather than naming the store directly: a
+        // self-reference here would make the store's own type circular and
+        // silently widen every selector to `any`.
+        onWriteRefused: () => recovery.rehydrate?.(),
+      }),
     },
   ),
 );
@@ -79,3 +98,12 @@ export const useUserProfileStore = create<UserProfileState>()(
 export function getEffectiveLearningContext(state: UserProfileState = useUserProfileStore.getState()): string {
   return (state.learningContext || state.bio || '').trim();
 }
+
+// Bound after the store exists so the `onWriteRefused` hook above stays free of
+// a self-reference (see the comment there).
+recovery.rehydrate = () => useUserProfileStore.persist.rehydrate();
+
+// Best-effort, fire-and-forget: drop the pre-cutover raw `localStorage` blob.
+// It is never read (this store does not migrate legacy data), so a leftover is
+// only garbage. No correctness depends on it.
+purgeLegacyPersistKey('user-profile-storage');
