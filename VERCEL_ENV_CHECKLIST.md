@@ -32,6 +32,7 @@ Marca Production / Preview según corresponda. No subas secretos al repo.
 |----------|-------|---------------|
 | `NEXT_PUBLIC_APP_URL` | URL canónica prod, p.ej. `https://ariadna-lake.vercel.app` | Sí (emails) |
 | `APP_URL` | misma URL si prefieres solo server-side | No |
+| `NEXT_PUBLIC_CLARITY_PROJECT_ID` | `y1su5pl9am` (Clarity; opcional, ya hay default en código) | No |
 
 ## 4. Twilio Email (secretas)
 
